@@ -470,6 +470,21 @@ pub trait Platform: Send + Sync + 'static {
         Err("this device doesn't send texts".into())
     }
 
+    /// Send one message in a chat app (`chat.send`, docs/protocol/chat-send.md):
+    /// `app` is one of `whatsapp`, `telegram`, `instagram` or `sms`,
+    /// `recipient` a phone number, username or chat id. Returns the verified
+    /// result: `sent` is true only when the phone confirmed the message
+    /// reached the thread. Phones without the capability keep the default,
+    /// so a PC falls back to opening the app with the message prefilled.
+    fn chat_send(
+        &self,
+        _app: &str,
+        _recipient: &str,
+        _text: &str,
+    ) -> Result<nectarlink_protocol::messages::ChatSendResult, String> {
+        Err("this device doesn't send chat messages".into())
+    }
+
     /// Send a text or MMS with optional image attachments (checked: 1-20
     /// recipients, body or attachments non-empty, attachment MIME and sizes
     /// within limits).

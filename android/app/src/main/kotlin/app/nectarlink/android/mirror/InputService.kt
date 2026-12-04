@@ -577,6 +577,24 @@ class InputService : AccessibilityService() {
         /** Presses Send on [display] (an app window's), or on the phone's screen when null. */
         fun pressSend(display: Int? = null): Boolean = instance?.pressAction(display) == true
 
+        /**
+         * Whether [text] shows anywhere in the active window, for verifying
+         * a message an Elevated send just tapped Send on. The text is
+         * matched, never logged.
+         */
+        fun findText(text: String): Boolean {
+            val service = instance ?: return false
+            return service.rootInActiveWindow?.let { findTextIn(it, text) } == true
+        }
+
+        private fun findTextIn(node: AccessibilityNodeInfo, text: String): Boolean {
+            if (node.text?.toString() == text) return true
+            for (i in 0 until node.childCount) {
+                node.getChild(i)?.let { if (findTextIn(it, text)) return true }
+            }
+            return false
+        }
+
         fun handle(input: MirrorInputEvent) {
             val service = instance ?: return
             service.main.post { service.handle(input) }

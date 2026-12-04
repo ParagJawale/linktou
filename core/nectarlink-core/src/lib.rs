@@ -23,6 +23,7 @@ pub mod diag;
 mod diag_ask;
 #[cfg(target_os = "linux")]
 pub mod direct_network;
+mod direct_send;
 pub(crate) mod elevated_usb;
 mod error;
 mod events;
@@ -113,9 +114,9 @@ pub use nectarlink_protocol::{
     messages::{
         AudioOutputDevice, Battery, CLIP_MAX_BYTES, CallControls, CallLogEntry, CallSim, CallSims, CallState,
         CameraCaptureCancel, CameraCaptureMode, CameraCaptureOk, CameraCaptureRequest,
-        CameraCaptureResultMeta, Contact, ContactNumber, DeviceInfo, DeviceKind, LivePoint, LiveSegment,
-        MediaPlayer, MirrorAudioConfig, MirrorConfig, MirrorDisplay, MirrorInput, MirrorPower, MirrorResize,
-        MirrorRotate, MirrorStart, Notification, NotificationAction, NotificationChatMessage,
+        CameraCaptureResultMeta, ChatSendResult, Contact, ContactNumber, DeviceInfo, DeviceKind, LivePoint,
+        LiveSegment, MediaPlayer, MirrorAudioConfig, MirrorConfig, MirrorDisplay, MirrorInput, MirrorPower,
+        MirrorResize, MirrorRotate, MirrorStart, Notification, NotificationAction, NotificationChatMessage,
         NotificationConversation, NotificationLive, PcAudioSet, PcRadioSet, PcWakeInfo, PhoneApp,
         PhoneToggleSet, PhoneToggleValue, PhoneToggles, PhotoAlbum, PhotoItem, PhotoNew as Photo, PhotoThumb,
         PointerAt, PointerEdge, PointerMove, PointerScreen, PowerLevel, ScreenCorners, ScreenRect,
@@ -128,6 +129,7 @@ pub use nectarlink_protocol::{
             CONTROL as CALLS_CONTROL, DIAL as CALLS_DIAL, IN_CALL as CALLS_IN_CALL, LOG as CALLS_LOG,
             SHOW as CALLS_SHOW, SIMS as CALLS_SIMS, STATE as CALLS_STATE,
         },
+        chat_send::SEND as CHAT_SEND_CAP,
         contacts::{READ as CONTACTS_READ, SHOW as CONTACTS_SHOW},
         continuity_camera::{
             CAPTURE as CAMERA_CAPTURE, MAX_IMAGE_BYTES as CAMERA_CAPTURE_MAX_IMAGE_BYTES,

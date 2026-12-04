@@ -224,6 +224,11 @@ internal class GuardedPlatform internal constructor(
 
     override fun smsSend(to: List<String>, body: String): Boolean = guard("smsSend", false) { inner.smsSend(to, body) }
 
+    override fun chatSend(app: String, recipient: String, text: String): app.nectarlink.core.ChatSendResult =
+        guard("chatSend", app.nectarlink.core.ChatSendResult(false, "unsupported", false, "guarded")) {
+            inner.chatSend(app, recipient, text)
+        }
+
     override fun sendSmsWithAttachments(to: List<String>, body: String, attachments: List<SmsAttachment>): Boolean = guard("sendSmsWithAttachments", false) { inner.sendSmsWithAttachments(to, body, attachments) }
 
     override fun smsSims(): List<CallSim> = guard("smsSims", emptyList()) { inner.smsSims() }

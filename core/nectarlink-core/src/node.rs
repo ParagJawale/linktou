@@ -4550,6 +4550,28 @@ impl Node {
         )
     }
 
+    /// Whether a paired phone sends a message in a chat app when asked
+    /// (`chat.send`, docs/protocol/chat-send.md).
+    pub fn peer_offers_chat_send(&self, peer: DeviceId) -> bool {
+        self.peer_offers(peer, crate::CHAT_SEND_CAP)
+    }
+
+    /// Asks a paired phone to send one message in `app` to `recipient`
+    /// (docs/protocol/chat-send.md). Returns the phone's verified result;
+    /// `Unsupported` from a phone that doesn't offer it, so the caller can
+    /// fall back to opening the app with the message prefilled.
+    pub async fn send_chat_app(
+        &self,
+        peer: impl std::borrow::Borrow<DeviceId>,
+        app: &str,
+        recipient: &str,
+        text: &str,
+    ) -> Result<nectarlink_protocol::messages::ChatSendResult> {
+        let peer = *peer.borrow();
+        let session = self.connected(&peer)?;
+        crate::direct_send::send(&self.shared, &session, app, recipient, text).await
+    }
+
     /// Sends an inline reply to a `MessagingStyle` chat thread using its
     /// latest active notification key and reply action ID, and appends the
     /// outgoing message to the local thread history.

@@ -453,6 +453,9 @@ internal class PhonePlatform(
 
     override fun smsSend(to: List<String>, body: String): Boolean = sms().send(to, body)
 
+    override fun chatSend(app: String, recipient: String, text: String): app.nectarlink.core.ChatSendResult =
+        app.nectarlink.android.chat.ChatSender.send(context, app, recipient, text)
+
     override fun sendSmsWithAttachments(to: List<String>, body: String, attachments: List<SmsAttachment>): Boolean =
         sms().send(to, body, attachments)
 

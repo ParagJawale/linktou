@@ -569,7 +569,7 @@ pub(crate) fn sanitize_allows(allows: impl IntoIterator<Item = String>) -> BTree
 /// Android permission (docs/protocol/capabilities.md). A permission counts
 /// as allowed when the phone announces any of them.
 pub const PERMISSION_CAPS: &[(Permission, &[&str])] = &[
-    (Permission::NotificationAccess, &["notify.mirror", "notify.reply", "media.control"]),
+    (Permission::NotificationAccess, &["notify.mirror", "notify.reply", "media.control", "chat.send"]),
     (Permission::Phone, &["call.state", "call.control", "call.log", "call.dial"]),
     (Permission::Contacts, &["contacts.read"]),
     (Permission::Sms, &["sms.read", "sms.send"]),
@@ -957,6 +957,18 @@ pub const FEATURES: &[FeatureDef] = &[
         requires: &[
             phone("sms.read", Unlock::Permission(Permission::Sms)),
             phone("sms.send", Unlock::Permission(Permission::Sms)),
+            DeviceToggle("messages"),
+        ],
+        partial: None,
+    },
+    // Sending in a chat app: the phone picks the transport (notification
+    // reply first, then the Accessibility sender, then Elevated input), so
+    // notification access is the unlock that covers the common path.
+    FeatureDef {
+        id: "messages.chat_send",
+        group: FeatureGroup::Messages,
+        requires: &[
+            phone("chat.send", Unlock::Permission(Permission::NotificationAccess)),
             DeviceToggle("messages"),
         ],
         partial: None,

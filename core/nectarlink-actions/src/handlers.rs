@@ -134,6 +134,20 @@ pub struct ChatReplyArgs {
     pub text: String,
 }
 
+/// One message to one person in a chat app. `chat.send` starts a new
+/// conversation; `chat.reply` answers one the PC has already seen.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ChatSendArgs {
+    pub device: Option<String>,
+    /// The chat app: `whatsapp`, `telegram`, `instagram` or `sms`.
+    pub app: String,
+    /// Phone number, username or chat id, as the app expects it.
+    pub recipient: String,
+    #[schemars(length(min = 1, max = 4000))]
+    pub text: String,
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DialArgs {
@@ -474,6 +488,165 @@ handler!(chat_reply, ChatReplyArgs, |ctx, a| {
     Ok(ok())
 });
 
+// ---- Generic direct send (`chat.send`) ----
+
+/// The apps `chat.send` knows, lower case.
+const CHAT_SEND_APPS: [&str; 4] = ["whatsapp", "telegram", "instagram", "sms"];
+
+/// Lower-cases and trims an app name; unknown apps stay as they are so the
+/// caller gets a clear error naming them.
+fn normalize_app(app: &str) -> String {
+    app.trim().to_lowercase()
+}
+
+/// Percent-encodes `text` for a query value (RFC 3986 unreserved
+/// characters pass through, the rest as UTF-8 `%XX`). No new dependency
+/// for one query parameter.
+fn url_encode(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for b in text.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+/// The digits of a recipient, for matching phone numbers regardless of
+/// spaces, `+` or dashes.
+fn recipient_digits(recipient: &str) -> String {
+    recipient.chars().filter(char::is_ascii_digit).collect()
+}
+
+/// Whether a stored chat thread is the conversation `chat.send` was asked
+/// for: the app must match, and the title must be the recipient's name or
+/// number. A miss just falls through to the phone's direct sender.
+fn thread_matches(thread: &nectarlink_core::ChatThreadRecord, app: &str, recipient: &str) -> bool {
+    if !thread.can_reply() {
+        return false;
+    }
+    let app_name = thread.app_name.to_lowercase();
+    if app_name != app && !app_name.contains(app) {
+        return false;
+    }
+    let title = thread.title.trim();
+    if title.eq_ignore_ascii_case(recipient.trim()) {
+        return true;
+    }
+    let digits = recipient_digits(recipient);
+    !digits.is_empty() && recipient_digits(title) == digits
+}
+
+/// Opens the app with the message prefilled, for the last-resort fallback.
+/// Returns `None` when the app has no prefill link for this recipient
+/// (Instagram needs a username, not a number). The caller must report the
+/// result honestly: prefilled is not sent.
+fn prefill_url(app: &str, recipient: &str, text: &str) -> Option<String> {
+    let encoded = url_encode(text);
+    match app {
+        "whatsapp" => {
+            let digits = recipient_digits(recipient);
+            if digits.len() < 3 {
+                return None;
+            }
+            Some(format!("https://wa.me/{digits}?text={encoded}"))
+        }
+        "telegram" => {
+            let user = recipient.trim().trim_start_matches('@');
+            if user.is_empty() || user.chars().any(|c| !(c.is_ascii_alphanumeric() || c == '_')) {
+                // A phone number opens the chat but takes no prefilled text.
+                let digits = recipient_digits(recipient);
+                if digits.len() < 3 {
+                    return None;
+                }
+                Some(format!("https://t.me/+{digits}"))
+            } else {
+                Some(format!("https://t.me/{user}?text={encoded}"))
+            }
+        }
+        "instagram" => {
+            let user = recipient.trim().trim_start_matches('@');
+            if user.is_empty()
+                || user.chars().all(char::is_numeric)
+                || user.chars().any(|c| !(c.is_ascii_alphanumeric() || c == '.' || c == '_'))
+            {
+                return None;
+            }
+            Some(format!("https://ig.me/m/{user}"))
+        }
+        _ => None,
+    }
+}
+
+handler!(chat_send, ChatSendArgs, |ctx, a| {
+    let app = normalize_app(&a.app);
+    if !CHAT_SEND_APPS.contains(&app.as_str()) {
+        return Err(ActionError::invalid(format!(
+            "Unknown app {:?}: use whatsapp, telegram, instagram or sms.",
+            a.app
+        )));
+    }
+    if a.recipient.trim().is_empty() || a.recipient.chars().count() > 128 {
+        return Err(ActionError::invalid("Give one recipient: a phone number, username or chat id."));
+    }
+    if a.text.trim().is_empty() || a.text.chars().count() > 4000 {
+        return Err(ActionError::invalid("The text must be 1 to 4000 characters."));
+    }
+    let device = ctx.device()?;
+    let node = ctx.node()?;
+    let result = |sent: bool, transport: &str, needs_user_tap: bool, detail: &str| {
+        json!({
+            "sent": sent,
+            "transport": transport,
+            "needs_user_tap": needs_user_tap,
+            "detail": detail,
+            "app": app,
+            "recipient": clean(&a.recipient, 80),
+        })
+    };
+    // SMS already has a direct path: use it, no chat app involved.
+    if app == "sms" {
+        let digits = recipient_digits(&a.recipient);
+        if !(3..=20).contains(&digits.len())
+            || !a.recipient.chars().all(|c| c.is_ascii_digit() || " +-()".contains(c))
+        {
+            return Err(ActionError::invalid(format!("{:?} isn't a phone number.", a.recipient)));
+        }
+        node.send_sms(device, vec![a.recipient.clone()], a.text).await?;
+        return Ok(result(true, "sms", false, ""));
+    }
+    // 1. A thread the PC has already seen: reply through its notification.
+    let threads = node.chat_threads(device);
+    if let Some(thread) = threads.iter().find(|t| thread_matches(t, &app, &a.recipient)) {
+        node.reply_chat_thread(device, &thread.thread_id, a.text).await?;
+        return Ok(result(true, "notification-reply", false, ""));
+    }
+    // 2. The phone's direct sender: Accessibility, then Elevated input.
+    if node.peer_offers_chat_send(device) {
+        let sent = node.send_chat_app(device, &app, &a.recipient, &a.text).await?;
+        return Ok(json!({
+            "sent": sent.sent,
+            "transport": sent.transport,
+            "needs_user_tap": sent.needs_user_tap,
+            "detail": sent.detail,
+            "app": app,
+            "recipient": clean(&a.recipient, 80),
+        }));
+    }
+    // 3. Last resort: open the app with the message prefilled. Honest
+    // result: not sent, the user must tap Send on the phone.
+    match prefill_url(&app, &a.recipient, &a.text) {
+        Some(url) => {
+            node.open_link(device, url).await?;
+            Ok(result(false, "prefill", true, "opened with the message prefilled"))
+        }
+        None => {
+            Ok(result(false, "unsupported", false, "no direct send and no prefill link for this recipient"))
+        }
+    }
+});
+
 // ---- Calls and contacts ----
 
 handler!(call_state, DeviceOnly, |ctx, _a| {
@@ -717,5 +890,81 @@ mod notification_search_tests {
         for shown in ["bank", "com.bank", "SIGN", "login code"] {
             assert!(notification_matches(&n, &q(shown), false), "{shown}");
         }
+    }
+}
+
+#[cfg(test)]
+mod chat_send_tests {
+    use super::*;
+    use nectarlink_core::ChatThreadRecord;
+    use nectarlink_protocol::DeviceId;
+
+    fn thread(app_name: &str, title: &str, can_reply: bool) -> ChatThreadRecord {
+        ChatThreadRecord {
+            peer: DeviceId([0u8; 32]),
+            thread_id: format!("chat:{app_name}:{title}"),
+            app: app_name.to_lowercase(),
+            app_name: app_name.into(),
+            notification_key: if can_reply { "key".into() } else { String::new() },
+            reply_action_id: if can_reply { Some("reply".into()) } else { None },
+            title: title.into(),
+            is_group: false,
+            snippet: String::new(),
+            last_sender: None,
+            updated_ms: 0,
+            unread: 0,
+            active: can_reply,
+            avatar: None,
+            app_icon: None,
+        }
+    }
+
+    #[test]
+    fn app_names_normalize_and_unknown_ones_stay_visible() {
+        assert_eq!(normalize_app("  WhatsApp "), "whatsapp");
+        assert_eq!(normalize_app("TELEGRAM"), "telegram");
+        assert_eq!(normalize_app("signal"), "signal");
+        for app in CHAT_SEND_APPS {
+            assert!(CHAT_SEND_APPS.contains(&app));
+        }
+    }
+
+    #[test]
+    fn prefill_links_are_honest_about_what_each_app_supports() {
+        assert_eq!(
+            prefill_url("whatsapp", "+91 80879 53268", "hi there"),
+            Some("https://wa.me/918087953268?text=hi%20there".into())
+        );
+        assert_eq!(
+            prefill_url("telegram", "@coco", "hi & bye?"),
+            Some("https://t.me/coco?text=hi%20%26%20bye%3F".into())
+        );
+        // A Telegram phone number opens the chat but takes no prefilled text.
+        assert_eq!(prefill_url("telegram", "+918087953268", "hi"), Some("https://t.me/+918087953268".into()));
+        assert_eq!(prefill_url("instagram", "@coco", "hi"), Some("https://ig.me/m/coco".into()));
+        // Instagram needs a username, not a number; WhatsApp needs digits.
+        assert_eq!(prefill_url("instagram", "+918087953268", "hi"), None);
+        assert_eq!(prefill_url("whatsapp", "coco", "hi"), None);
+        assert_eq!(prefill_url("sms", "+918087953268", "hi"), None);
+    }
+
+    #[test]
+    fn url_encode_leaves_unreserved_chars_alone() {
+        assert_eq!(url_encode("abc-_.~123"), "abc-_.~123");
+        assert_eq!(url_encode("a b&c=d?"), "a%20b%26c%3Dd%3F");
+        assert_eq!(url_encode("नमस्ते"), "%E0%A4%A8%E0%A4%AE%E0%A4%B8%E0%A5%8D%E0%A4%A4%E0%A5%87");
+    }
+
+    #[test]
+    fn a_seen_thread_matches_by_name_or_number() {
+        let t = thread("WhatsApp", "Varun Dusane", true);
+        assert!(thread_matches(&t, "whatsapp", "Varun Dusane"));
+        assert!(thread_matches(&t, "whatsapp", "varun dusane"));
+        assert!(!thread_matches(&t, "telegram", "Varun Dusane"));
+        assert!(!thread_matches(&t, "whatsapp", "Someone Else"));
+        let by_number = thread("WhatsApp", "+91 80879 53268", true);
+        assert!(thread_matches(&by_number, "whatsapp", "+918087953268"));
+        // No reply action, or an inactive thread, never matches.
+        assert!(!thread_matches(&thread("WhatsApp", "Varun Dusane", false), "whatsapp", "Varun Dusane"));
     }
 }

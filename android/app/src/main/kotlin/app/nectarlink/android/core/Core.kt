@@ -2815,6 +2815,9 @@ class Core(context: Context, private val scope: CoroutineScope) : EventListener 
             (if (PhoneContacts.canRead(context)) listOf("contacts.read") else emptyList()) +
             (if (PhoneSms.canRead(context)) listOf("sms.read") else emptyList()) +
             (if (PhoneSms.canSend(context)) listOf("sms.send") else emptyList()) +
+            // Send one message in a chat app when a PC asks: notification
+            // reply, the Accessibility sender, or Elevated input.
+            (if (app.nectarlink.android.chat.ChatSender.canSend(context)) listOf("chat.send") else emptyList()) +
             (if (PhoneSms.canSend(context) && PhoneSms.canListSims(context)) listOf("sms.sims") else emptyList()) +
             // One group text to several numbers (#720): an MMS, so a phone that texts.
             (if (PhoneSms.canSendGroup(context)) listOf("sms.group") else emptyList()) +

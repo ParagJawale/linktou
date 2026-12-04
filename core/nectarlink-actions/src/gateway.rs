@@ -753,7 +753,7 @@ fn details(args: &Value) -> Vec<(String, String)> {
 
 /// Who and what for the activity log, never message content.
 fn summarize(args: &Value) -> String {
-    const KEEP: [&str; 8] = ["to", "number", "paths", "url", "action", "app", "command", "kind"];
+    const KEEP: [&str; 9] = ["to", "recipient", "number", "paths", "url", "action", "app", "command", "kind"];
     let Value::Object(m) = args else { return String::new() };
     m.iter()
         .filter(|(k, _)| k.as_str() != "device")
@@ -802,6 +802,12 @@ mod tests {
         assert!(s.contains("body=12 chars"), "{s}");
         assert!(!s.contains("secret"), "{s}");
         assert!(!s.contains("Pixel"), "{s}");
+        // chat.send logs the app and recipient, never the text.
+        let s = summarize(&json!({ "app": "whatsapp", "recipient": "Varun Dusane", "text": "secret plans" }));
+        assert!(s.contains("app=whatsapp"), "{s}");
+        assert!(s.contains("recipient=Varun Dusane"), "{s}");
+        assert!(s.contains("text=12 chars"), "{s}");
+        assert!(!s.contains("secret"), "{s}");
     }
 
     #[test]

@@ -1,0 +1,102 @@
+# Direct chat send (protocol v0)
+
+> Status: **draft.** Builds on [protocol v0](v0.md); breaking changes are
+> allowed until v1. License: CC BY 4.0.
+
+A PC asks a paired phone to send one message in a chat app — WhatsApp,
+Telegram, Instagram or SMS — starting a new conversation when needed.
+Unlike `chat.reply` ([notifications](notifications.md)), which answers a
+thread the PC has already seen in a notification, this starts from just
+an app and a recipient. The phone picks the transport and answers with
+the verified result, so the PC can tell a real send from a prefill that
+still needs the user's tap.
+
+## 1. Capability
+
+| ID | Offered by | Meaning |
+|---|---|---|
+| `chat.send` | phone | Sends one message in a chat app when a PC asks |
+
+Both devices must allow it: the `messages` device toggle, on by default,
+on each side. The phone offers the capability when it can attempt a
+direct send: the Linktou Accessibility sender is on, Elevated input is
+available, or the mirror input service is running.
+
+## 2. Messages
+
+On the control stream. The request is answered with the verified result,
+never with a bare `ok`, so a prefill can never read as a send.
+
+```
+t = "chat.send"   id = n   b = { app: text, recipient: text, text: text }
+t = "chat.send"   re = n   b = { sent: bool, transport: text, needs_user_tap: bool, ? detail: text }
+```
+
+`app` is one of `whatsapp`, `telegram`, `instagram`, `sms`. `recipient`
+is a phone number, username or chat id, at most 128 characters.
+`text` is 1 to 4000 characters, at most 8 KiB. The phone rejects
+anything else with `error` (`BadMessage`).
+
+`sent` is true only when the phone confirmed the message reached the
+thread. `transport` says how: `notification-reply`, `accessibility`,
+`elevated`, `prefill` or `sms`. `needs_user_tap` is true when the
+message is only prefilled and the user must tap Send. `detail` is a
+short machine-readable reason (`no-thread`, `accessibility-off`,
+`unverified`, …), never message content.
+
+A phone that doesn't offer the capability answers `error`
+(`Unsupported`); the PC then falls back to opening the app with the
+message prefilled (see §4) and reports that honestly.
+
+The PC waits up to 60 seconds for the answer: opening an app, typing
+and tapping Send through Accessibility can take that long.
+
+## 3. Transports, in order
+
+The phone tries them in this order, first success wins:
+
+1. **Notification reply.** Not done here: the PC checks its stored
+   chat threads first and uses `chat.reply` when the conversation is
+   one it has already seen.
+2. **Accessibility** (`ChatSendAccessibilityService`). Opt-in, off by
+   default, allow-listed by Android to WhatsApp, Telegram and
+   Instagram only. Opens the conversation, types the text, taps Send
+   (reusing the mirror service's Send-button finder), and verifies by
+   seeing the message in the thread with the box empty again.
+3. **Elevated input.** The Elevated helper types the text and taps
+   Send at the button's place. Verified through the mirror service's
+   window content when it is running; without anything to verify
+   against, the attempt is reported as not sent (`unverified`), never
+   as a send that may not have happened.
+4. **Prefill fallback.** Done by the PC, not the phone: it opens the
+   app's share link (`wa.me`, `t.me`, `ig.me`) with the message
+   prefilled. Always reported as `sent: false, needs_user_tap: true`.
+
+## 4. What is not built
+
+- No unofficial WhatsApp / Telegram client library, no scraping of
+  WhatsApp Web, no third-party "send API" that logs into the user's
+  account. Those get numbers banned.
+- No bulk / broadcast mode. One recipient, one message, one audit row.
+- No free-form screen control. The Accessibility route is allow-listed
+  to: open conversation, type text, tap Send, read back. Nothing else.
+
+## 5. Confirmation and audit
+
+`chat.send` is a High-risk `Always` action in the agent registry, so a
+trusted client sends without a popup and anyone else is always asked
+first. Every send is written to the activity log with the app, the
+recipient, the time and the result, and never the message text. Three
+denials pause the client, as for every other sensitive action.
+
+## 6. Known limits
+
+- Verification matches the message text exactly in the thread. A
+  message the app reformats (or truncates in its bubble) reports
+  `unverified` even if it did send; the user sees the message in the
+  app either way.
+- The Elevated tap coordinates are a best-effort guess when the mirror
+  service isn't running to find the Send button.
+- Instagram DMs are the most fragile of the three: its notification
+  replies are unreliable and its UI changes often, so it needs its own
+  testing pass on every app update.

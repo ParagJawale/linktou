@@ -1661,6 +1661,22 @@ pub struct SmsAttachment {
     pub data: Vec<u8>,
 }
 
+/// The verified result of sending one message in a chat app
+/// (`chat.send`, docs/protocol/chat-send.md). `sent` is true only when
+/// the phone confirmed the message reached the thread.
+#[derive(Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ChatSendResult {
+    pub sent: bool,
+    /// Which transport did it: `notification-reply`, `accessibility`,
+    /// `elevated` or `prefill`. Empty when nothing was tried.
+    pub transport: String,
+    /// True when the message is only prefilled and the user must tap Send.
+    pub needs_user_tap: bool,
+    /// Short machine-readable detail, e.g. `accessibility-off`; never
+    /// message content.
+    pub detail: String,
+}
+
 macro_rules! private_debug {
     ($($t:ty),*) => {$(
         /// Never prints numbers, names or text (protocol v0 §11).
@@ -1671,7 +1687,16 @@ macro_rules! private_debug {
         }
     )*};
 }
-private_debug!(SmsThread, SmsMessage, SmsPartData, SmsAttachment, CallLogEntry, ContactNumber, Contact);
+private_debug!(
+    SmsThread,
+    SmsMessage,
+    SmsPartData,
+    SmsAttachment,
+    ChatSendResult,
+    CallLogEntry,
+    ContactNumber,
+    Contact
+);
 
 /// One SIM (or calling app) this phone places calls with
 /// (docs/protocol/calls.md, `call.sims`).
@@ -3327,6 +3352,12 @@ pub trait Platform: Send + Sync {
     /// A PC asked to send a text (checked: 1-20 recipients, not empty).
     /// False if it couldn't be sent.
     fn sms_send(&self, to: Vec<String>, body: String) -> bool;
+    /// A PC asked to send one message in a chat app (`chat.send`,
+    /// docs/protocol/chat-send.md): `app` is `whatsapp`, `telegram`,
+    /// `instagram` or `sms`, `recipient` a phone number, username or chat
+    /// id. Returns the verified result; `sent` is false when the message
+    /// was only prefilled or nothing could send it.
+    fn chat_send(&self, app: String, recipient: String, text: String) -> ChatSendResult;
     /// A PC asked to send a text or MMS with optional image attachments.
     /// False if it couldn't be sent.
     fn send_sms_with_attachments(
@@ -3783,6 +3814,15 @@ impl core::Platform for PlatformAdapter {
     }
     fn sms_send(&self, to: &[String], body: &str) -> Result<(), String> {
         if self.0.sms_send(to.to_vec(), body.to_owned()) { Ok(()) } else { Err("not sent".into()) }
+    }
+    fn chat_send(&self, app: &str, recipient: &str, text: &str) -> Result<core::ChatSendResult, String> {
+        let r = self.0.chat_send(app.to_owned(), recipient.to_owned(), text.to_owned());
+        Ok(core::ChatSendResult {
+            sent: r.sent,
+            transport: r.transport,
+            needs_user_tap: r.needs_user_tap,
+            detail: r.detail,
+        })
     }
     fn send_sms_with_attachments(
         &self,

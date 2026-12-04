@@ -110,6 +110,10 @@ static ACTIONS: &[ActionDef] = &[
         "Replies in a chat conversation through the app's notification. The user approves the exact text in NectarLink.",
         TS::Messages, S::Messages, Write, Risk::High, C::Always, R::Sensitive, T::Device,
         tainted: false, idem: false, open: true, ChatReplyArgs, h::chat_reply),
+    action!("chat.send", "Send a message in a chat app",
+        "Sends one message in WhatsApp, Telegram, Instagram or SMS to one person, starting a new conversation when needed. When the phone cannot send it directly, it opens the app with the message prefilled and says so; it never claims a send it did not make.",
+        TS::Messages, S::Messages, Write, Risk::High, C::Always, R::Sensitive, T::Device,
+        tainted: false, idem: false, open: true, ChatSendArgs, h::chat_send),
     // ---- calls ----
     action!("call.state", "Read the current call",
         "The phone's current call, if there is one.",

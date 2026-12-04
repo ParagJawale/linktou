@@ -59,6 +59,11 @@ pub mod types {
     pub const CHAT_EDIT: &str = "chat.edit";
     /// A note in that chat, deleted by either device.
     pub const CHAT_DELETE: &str = "chat.delete";
+    /// PC to phone: send one message in a chat app (`chat.send`,
+    /// docs/protocol/chat-send.md). Answered with a `chat.send` body
+    /// carrying the verified result, never with a bare `ok`, so the PC
+    /// can tell a real send from a prefill that still needs a tap.
+    pub const CHAT_SEND: &str = "chat.send";
 
     pub const CLIP_SET: &str = "clip.set";
     pub const NOTIFY_DISMISS: &str = "notify.dismiss";
@@ -1125,6 +1130,95 @@ pub struct NotifyAction {
 impl std::fmt::Debug for NotifyAction {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("NotifyAction").field("action", &self.action).finish_non_exhaustive()
+    }
+}
+
+// ---- Direct chat send (docs/protocol/chat-send.md) ----
+
+/// Limits and app names for `chat.send`.
+pub mod chat_send {
+    /// Offered by phones that send a message in a chat app when a PC asks.
+    pub const SEND: &str = "chat.send";
+    /// Apps `chat.send` knows, in the order the phone tries them hardest
+    /// first is not implied; this is only the allow-list.
+    pub const APPS: [&str; 4] = ["whatsapp", "telegram", "instagram", "sms"];
+    /// A recipient: a phone number, username or chat id, at most this many
+    /// characters, no control characters.
+    pub const MAX_RECIPIENT_CHARS: usize = 128;
+    /// A message: at most this many characters, and at most this many bytes.
+    pub const MAX_TEXT_CHARS: usize = 4000;
+    pub const MAX_TEXT_BYTES: usize = 8 * 1024;
+
+    pub(crate) fn valid_app(app: &str) -> bool {
+        APPS.contains(&app)
+    }
+
+    pub(crate) fn valid_recipient(recipient: &str) -> bool {
+        let n = recipient.trim().chars().count();
+        (1..=MAX_RECIPIENT_CHARS).contains(&n) && !recipient.chars().any(char::is_control)
+    }
+
+    pub(crate) fn valid_text(text: &str) -> bool {
+        !text.trim().is_empty() && text.chars().count() <= MAX_TEXT_CHARS && text.len() <= MAX_TEXT_BYTES
+    }
+}
+
+/// Body of `chat.send`: one message to one recipient in one chat app.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatSend {
+    /// One of `chat_send::APPS`, lower case.
+    pub app: String,
+    /// Phone number, username or chat id, as the app expects it.
+    pub recipient: String,
+    pub text: String,
+}
+
+/// Never prints the recipient or the text (protocol v0 §11).
+impl std::fmt::Debug for ChatSend {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ChatSend")
+            .field("app", &self.app)
+            .field("recipient_chars", &self.recipient.chars().count())
+            .field("text_chars", &self.text.chars().count())
+            .finish()
+    }
+}
+
+impl ChatSend {
+    pub fn is_valid(&self) -> bool {
+        chat_send::valid_app(&self.app)
+            && chat_send::valid_recipient(&self.recipient)
+            && chat_send::valid_text(&self.text)
+    }
+}
+
+/// Answer to `chat.send`: the phone's verified result. `sent` is true
+/// only when the phone confirmed the message reached the thread; a
+/// prefill that still needs the user's tap answers `sent: false` with
+/// `needs_user_tap: true`, never a false "sent".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatSendResult {
+    pub sent: bool,
+    /// Which transport did it: `notification-reply`, `accessibility`,
+    /// `elevated`, `prefill` or `sms`. Empty when nothing was tried.
+    #[serde(default)]
+    pub transport: String,
+    /// True when the message is only prefilled and the user must tap Send.
+    #[serde(default)]
+    pub needs_user_tap: bool,
+    /// Short machine-readable detail, e.g. `no-thread`, `accessibility-off`,
+    /// `unverified`; never message content.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub detail: String,
+}
+
+impl ChatSendResult {
+    pub fn not_sent(transport: &str, detail: &str) -> Self {
+        Self { sent: false, transport: transport.into(), needs_user_tap: false, detail: detail.into() }
+    }
+
+    pub fn prefill(detail: &str) -> Self {
+        Self { sent: false, transport: "prefill".into(), needs_user_tap: true, detail: detail.into() }
     }
 }
 
@@ -8618,6 +8712,39 @@ name"
         assert!(log.lines.len() <= diag::MAX_LOG_LINES);
         assert!(log.lines.iter().all(|l| !l.contains('\n')));
         assert!(log.lines.iter().map(|l| l.len() + 1).sum::<usize>() <= diag::MAX_LOG_BYTES);
+    }
+
+    #[test]
+    fn chat_send_validates_app_recipient_and_text() {
+        let good =
+            ChatSend { app: "whatsapp".into(), recipient: "+918087953268".into(), text: "hello".into() };
+        assert!(good.is_valid());
+        assert!(!ChatSend { app: "signal".into(), ..good.clone() }.is_valid());
+        assert!(!ChatSend { app: "WhatsApp".into(), ..good.clone() }.is_valid());
+        assert!(!ChatSend { recipient: String::new(), ..good.clone() }.is_valid());
+        assert!(!ChatSend { recipient: "x".repeat(129), ..good.clone() }.is_valid());
+        assert!(!ChatSend { text: "   ".into(), ..good.clone() }.is_valid());
+        assert!(!ChatSend { text: "x".repeat(4001), ..good.clone() }.is_valid());
+        assert!(ChatSend { app: "sms".into(), ..good.clone() }.is_valid());
+    }
+
+    #[test]
+    fn chat_send_result_never_claims_a_prefill_as_sent() {
+        let r = ChatSendResult::prefill("accessibility-off");
+        assert!(!r.sent);
+        assert!(r.needs_user_tap);
+        assert_eq!(r.transport, "prefill");
+        let back: ChatSendResult = crate::Envelope::new(types::CHAT_SEND, &r).unwrap().body().unwrap();
+        assert_eq!(back, r);
+    }
+
+    #[test]
+    fn chat_send_debug_hides_recipient_and_text() {
+        let s =
+            ChatSend { app: "telegram".into(), recipient: "secret-user".into(), text: "secret text".into() };
+        let shown = format!("{s:?}");
+        assert!(!shown.contains("secret-user") && !shown.contains("secret text"));
+        assert!(shown.contains("telegram"));
     }
 
     #[test]

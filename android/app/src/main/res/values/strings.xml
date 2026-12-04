@@ -88,6 +88,8 @@
     <string name="action_send_folder">Send a folder</string>
     <string name="input_service_label">NectarLink: control from your PC</string>
     <string name="input_service_description">Lets your PC\'s mouse and keyboard tap, swipe and type on this phone while you share its screen with a paired PC. It reads nothing else.</string>
+    <string name="chat_send_service_label">NectarLink: send messages for your PC</string>
+    <string name="chat_send_service_description">Lets your paired PC send one message in WhatsApp, Telegram or Instagram when you ask it to, by opening the conversation, typing and tapping Send. It only ever sees those three apps, and only to send and check the message arrived. Off unless you turn it on.</string>
     <string name="settings_control">Control from your PC</string>
     <string name="control_title">Use your PC\'s mouse and keyboard</string>
     <string name="control_on">On: while your screen is shown on your PC, you can tap, swipe and type from there.</string>

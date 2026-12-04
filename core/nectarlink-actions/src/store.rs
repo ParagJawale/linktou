@@ -163,10 +163,7 @@ impl Store {
         )?;
         // Migration for databases made before the trusted flag existed:
         // a duplicate-column error just means it is already there.
-        let _ = conn.execute(
-            "ALTER TABLE agent_clients ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0",
-            [],
-        );
+        let _ = conn.execute("ALTER TABLE agent_clients ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0", []);
         Ok(Store { conn: Mutex::new(conn) })
     }
 

@@ -475,3 +475,30 @@ async fn agent_pending_approval_covers_the_tile_as_shown() {
     assert_eq!(err.unwrap_err().code, Code::InvalidArguments);
     assert!(s.host.pressed.lock().unwrap().is_empty());
 }
+
+#[test]
+fn chat_send_is_high_risk_and_always_asks() {
+    // The real registry entry: High risk + Always, so the trusted flag is
+    // the only way it skips the popup. The generic trusted test proves an
+    // Always action skips the popup for a trusted client; this proves
+    // chat.send is one of those actions.
+    let def = nectarlink_actions::registry::all().iter().find(|a| a.id == "chat.send").expect("chat.send");
+    assert_eq!(def.risk, Risk::High);
+    assert_eq!(def.confirm, ConfirmRule::Always);
+    assert_eq!(def.rate, RateClass::Sensitive);
+    assert_eq!(def.target, Target::Device);
+}
+
+#[tokio::test]
+async fn chat_send_rejects_bad_arguments_before_touching_a_device() {
+    use nectarlink_actions::handlers;
+    // No node at all: validation runs before any device or node is touched.
+    let host = Arc::new(FakeHost::default());
+    let ctx = nectarlink_actions::Ctx::for_test(host, None, BTreeSet::new());
+    let args = json!({ "app": "signal", "recipient": "someone", "text": "hi" });
+    assert_eq!(handlers::chat_send(ctx, args).await.unwrap_err().code, Code::InvalidArguments);
+    let host = Arc::new(FakeHost::default());
+    let ctx = nectarlink_actions::Ctx::for_test(host, None, BTreeSet::new());
+    let args = json!({ "app": "whatsapp", "recipient": "someone", "text": "   " });
+    assert_eq!(handlers::chat_send(ctx, args).await.unwrap_err().code, Code::InvalidArguments);
+}

@@ -12,6 +12,7 @@ All 18 normative specification files live in [`docs/protocol/`](../protocol/v0.m
 | [`capabilities.md`](../protocol/capabilities.md) | All capabilities | Registry of capability namespaces, stream types, and version negotiation rules |
 | [`actions.md`](../protocol/actions.md) | `actions.v0`, `commands.v0` | Find My Phone/PC ring, lock screen, shutdown/sleep/restart, open URL, user-defined command execution, and task completion notifications |
 | [`calls.md`](../protocol/calls.md) | `calls.v0` | Live call state events (`ringing`, `active`, `ended`), answer/hangup/decline controls, and call log synchronization |
+| [`chat-send.md`](../protocol/chat-send.md) | `msg.v0` | Direct send in a chat app (`chat.send`): one message in WhatsApp, Telegram, Instagram or SMS, with the phone's verified result and an honest prefill fallback |
 | [`clipboard.md`](../protocol/clipboard.md) | `clip.v0` | Text clipboard sync (`clip.set` up to 256 KiB), bulk image clipboard streams (`clip.image` up to 32 MiB with BLAKE3 verification), and loop suppression |
 | [`contacts.md`](../protocol/contacts.md) | `contacts.v0` | Phone contact synchronization, avatar thumbnails, and phone-number lookup for SMS and call caller-ID resolution |
 | [`deck.md`](../protocol/deck.md) | `deck.v0` | Programmable macro deck layout sync, live system telemetry (`deck.stats`), and button press execution |

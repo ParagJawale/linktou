@@ -346,6 +346,23 @@
                 android:resource="@xml/input_service" />
         </service>
 
+        <!-- Sends one message in a chat app for the paired PC (chat.send);
+             opt-in, off by default, only ever sees WhatsApp, Telegram and
+             Instagram, only to open a conversation, type, tap Send and
+             read the thread back to verify. -->
+        <service
+            android:name=".chat.ChatSendAccessibilityService"
+            android:exported="true"
+            android:label="@string/chat_send_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/chat_send_accessibility_service" />
+        </service>
+
         <!-- Allow, or not, another phone using this one as its touchpad target (#651). -->
         <receiver
             android:name=".elevated.DeviceControlRequest$Receiver"
