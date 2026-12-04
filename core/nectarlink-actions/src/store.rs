@@ -39,6 +39,11 @@ pub struct Client {
     /// Actions with a first-use confirmation the user allowed for good.
     pub remembered: BTreeSet<String>,
     pub paused: bool,
+    /// Trusted by the user on this PC: the gateway skips the confirmation
+    /// popup even for `Always` actions and logs the call as `trusted`.
+    /// Off by default; only the user can turn it on, per client, in the
+    /// desktop UI. Linktou: this is how Coco stops asking every time.
+    pub trusted: bool,
     pub created: i64,
     pub last_used: Option<i64>,
 }
@@ -69,7 +74,8 @@ pub struct Activity {
     pub summary: String,
     /// `ok`, `error`, or why it didn't run (`scope_denied`, `confirm_denied`…).
     pub decision: String,
-    /// `none`, `pc` or `remembered`.
+    /// `none`, `pc`, `remembered` or `trusted` (a trusted client skipped
+    /// the popup; see `Client::trusted`).
     pub confirm: String,
     pub error_code: Option<String>,
     pub duration_ms: i64,
@@ -135,6 +141,7 @@ impl Store {
                toolsets TEXT NOT NULL DEFAULT '',
                remembered TEXT NOT NULL DEFAULT '',
                paused INTEGER NOT NULL DEFAULT 0,
+               trusted INTEGER NOT NULL DEFAULT 0,
                created INTEGER NOT NULL,
                last_used INTEGER
              );
@@ -154,6 +161,12 @@ impl Store {
              );
              CREATE INDEX IF NOT EXISTS agent_activity_ts ON agent_activity(ts);",
         )?;
+        // Migration for databases made before the trusted flag existed:
+        // a duplicate-column error just means it is already there.
+        let _ = conn.execute(
+            "ALTER TABLE agent_clients ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
         Ok(Store { conn: Mutex::new(conn) })
     }
 
@@ -242,7 +255,7 @@ impl Store {
         let remembered = c.remembered.iter().cloned().collect::<Vec<_>>().join(",");
         self.lock().execute(
             "UPDATE agent_clients SET display_name = ?2, grants = ?3, devices = ?4, read_only = ?5,
-               toolsets = ?6, remembered = ?7, paused = ?8 WHERE id = ?1",
+               toolsets = ?6, remembered = ?7, paused = ?8, trusted = ?9 WHERE id = ?1",
             params![
                 c.id,
                 c.display_name,
@@ -251,7 +264,8 @@ impl Store {
                 c.read_only,
                 toolsets,
                 remembered,
-                c.paused
+                c.paused,
+                c.trusted
             ],
         )?;
         Ok(())
@@ -333,7 +347,7 @@ impl Store {
     }
 }
 
-const COLUMNS: &str = "id, label, display_name, kind, grants, devices, read_only, toolsets, remembered, paused, created, last_used";
+const COLUMNS: &str = "id, label, display_name, kind, grants, devices, read_only, toolsets, remembered, paused, trusted, created, last_used";
 
 fn row_client(r: &rusqlite::Row<'_>) -> rusqlite::Result<Client> {
     let grants: String = r.get(4)?;
@@ -351,8 +365,9 @@ fn row_client(r: &rusqlite::Row<'_>) -> rusqlite::Result<Client> {
         toolsets: toolsets.split(',').filter_map(Toolset::parse).collect(),
         remembered: remembered.split(',').filter(|s| !s.is_empty()).map(str::to_owned).collect(),
         paused: r.get(9)?,
-        created: r.get(10)?,
-        last_used: r.get(11)?,
+        trusted: r.get(10)?,
+        created: r.get(11)?,
+        last_used: r.get(12)?,
     })
 }
 
@@ -395,6 +410,15 @@ mod tests {
     }
 
     #[test]
+    fn trusted_is_off_by_default() {
+        let store = Store::in_memory().unwrap();
+        let (client, _) = store.create_client("coco", "Coco", "http", &BTreeSet::new()).unwrap();
+        assert!(!client.trusted, "a new client must not be trusted until the user says so");
+        let back = store.client(&client.id).unwrap().unwrap();
+        assert!(!back.trusted);
+    }
+
+    #[test]
     fn labels_are_plain_and_unique() {
         let store = Store::in_memory().unwrap();
         assert!(store.create_client("Bad Label", "x", "cli", &BTreeSet::new()).is_err());
@@ -413,6 +437,7 @@ mod tests {
         c.toolsets = [Toolset::Files].into();
         c.remembered = ["files.send".to_owned()].into();
         c.paused = true;
+        c.trusted = true;
         store.update_client(&c).unwrap();
         let back = store.client(&c.id).unwrap().unwrap();
         assert_eq!(back, c);

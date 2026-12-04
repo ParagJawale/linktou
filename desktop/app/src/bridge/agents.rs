@@ -23,7 +23,7 @@ pub mod qobject {
         #[qobject]
         #[qml_element]
         #[qml_singleton]
-        /// The agents, as JSON: `[{ id, label, name, kind, preset, grants, readOnly, paused, lastUsed }]`.
+        /// The agents, as JSON: `[{ id, label, name, kind, preset, grants, readOnly, paused, trusted, lastUsed }]`.
         #[qproperty(QString, clients)]
         /// Recent activity, newest first, as JSON.
         #[qproperty(QString, activity)]
@@ -58,6 +58,12 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "setReadOnly"]
         fn set_read_only(self: &Agents, id: &QString, read_only: bool);
+        /// Trusts an agent: it skips the confirmation popup even for
+        /// sensitive actions, and every call is logged as `trusted`.
+        /// Off by default; only the user turns it on, per agent.
+        #[qinvokable]
+        #[cxx_name = "setTrusted"]
+        fn set_trusted(self: &Agents, id: &QString, trusted: bool);
         /// Turns one permission ("messages:write") on or off for an agent.
         #[qinvokable]
         #[cxx_name = "setGrant"]
@@ -119,6 +125,7 @@ impl qobject::Agents {
                     "grants": c.grants_text(),
                     "readOnly": c.read_only,
                     "paused": c.paused,
+                    "trusted": c.trusted,
                     "lastUsed": c.last_used.unwrap_or(0),
                 })
             })
@@ -174,6 +181,10 @@ impl qobject::Agents {
 
     pub fn set_read_only(&self, id: &QString, read_only: bool) {
         crate::agents::update_client(&String::from(id), |c| c.read_only = read_only);
+    }
+
+    pub fn set_trusted(&self, id: &QString, trusted: bool) {
+        crate::agents::update_client(&String::from(id), |c| c.trusted = trusted);
     }
 
     pub fn set_grant(&self, id: &QString, grant: &QString, on: bool) {

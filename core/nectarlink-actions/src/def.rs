@@ -219,7 +219,9 @@ pub enum ConfirmRule {
     /// The first time a client uses the action; the user may then allow it
     /// for that client from then on.
     FirstUse,
-    /// Every call. It can't be remembered or lowered.
+    /// Every call. It can't be remembered or lowered by the client.
+    /// The gateway still skips the popup for a client the user marked
+    /// trusted on this PC, and logs that call as `trusted`.
     Always,
 }
 

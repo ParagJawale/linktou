@@ -412,6 +412,9 @@ impl Gateway {
     }
 
     /// Asks the user when the rule says so. Returns how it was confirmed.
+    /// A client the user marked trusted on this PC skips the popup even
+    /// for `Always` actions; the call is still written to the activity
+    /// log as `trusted`, so the user can see everything it did.
     async fn confirm(
         &self,
         client: &Client,
@@ -421,6 +424,9 @@ impl Gateway {
         device: Option<&str>,
         confirmation_id: Option<String>,
     ) -> Result<&'static str, ActionError> {
+        if client.trusted {
+            return Ok("trusted");
+        }
         let rule = if review.is_some_and(|r| r.always_ask) { ConfirmRule::Always } else { def.confirm };
         match rule {
             ConfirmRule::Never => return Ok("none"),

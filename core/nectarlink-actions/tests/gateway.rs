@@ -215,6 +215,25 @@ async fn always_asks_every_time_and_a_no_is_final() {
 }
 
 #[tokio::test]
+async fn a_trusted_agent_skips_the_popup_but_is_still_logged() {
+    let s = setup(FakeHost::default(), &[(Scope::Messages, Access::Write)]);
+    // The user trusts this agent on this PC; nothing else changes.
+    {
+        let mut client = s.gw.store().client(&s.client_id).unwrap().unwrap();
+        assert!(!client.trusted, "off by default");
+        client.trusted = true;
+        s.gw.store().update_client(&client).unwrap();
+    }
+    let out = s.gw.invoke(&s.caller, "t.always", json!({ "body": "hi" })).await.unwrap();
+    assert_eq!(out["echo"]["body"], "hi");
+    assert!(s.host.asked.lock().unwrap().is_empty(), "never asked");
+    let log = s.gw.store().activity(Some(&s.client_id), 10).unwrap();
+    assert_eq!(log.len(), 1);
+    assert_eq!(log[0].decision, "ok");
+    assert_eq!(log[0].confirm, "trusted", "the audit log still says how it ran");
+}
+
+#[tokio::test]
 async fn first_use_can_be_remembered() {
     let host = FakeHost::default();
     host.answers.lock().unwrap().push(Decision::AllowAlways);

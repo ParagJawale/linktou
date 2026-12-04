@@ -104,7 +104,7 @@ Column {
                 iconPath: Icons.terminal
                 title: qsTr("Let AI agents use NectarLink")
                 description: Preferences.agentAccessEnabled
-                    ? qsTr("On. Agents only get the permissions you give each one, and sensitive actions always ask you first.")
+                    ? qsTr("On. Agents only get the permissions you give each one, and sensitive actions always ask you first, unless you trust that agent below.")
                     : qsTr("AI assistants on this PC can read and act through NectarLink, with your approval.")
                 Toggle {
                     label: qsTr("Let AI agents use NectarLink")
@@ -362,6 +362,7 @@ Column {
                         title: modelData.name + (modelData.paused ? " · " + qsTr("paused") : "")
                         description: section.presetName(modelData.preset)
                                      + (modelData.readOnly ? " · " + qsTr("read-only") : "")
+                                     + (modelData.trusted ? " · " + qsTr("trusted, no popups") : "")
                                      + " · " + (modelData.lastUsed > 0
                                                 ? qsTr("last used %1").arg(new Date(modelData.lastUsed * 1000).toLocaleString(Qt.locale(), Locale.ShortFormat))
                                                 : qsTr("not connected yet"))
@@ -406,7 +407,20 @@ Column {
                             role: "bodySmall"
                             muted: true
                             wrapMode: Text.WordWrap
-                            text: qsTr("Each area can only narrow what a device's own permissions allow. Sensitive actions still ask you every time.")
+                            text: modelData.trusted
+                                ? qsTr("Trusted: this agent does sensitive actions without asking, and every one is written to the activity log below. Turn it off any time.")
+                                : qsTr("Each area can only narrow what a device's own permissions allow. Sensitive actions still ask you every time.")
+                        }
+                        ListRow {
+                            width: parent.width
+                            iconPath: Icons.lock
+                            title: qsTr("Trust this agent")
+                            description: qsTr("Skip the popup for sensitive actions. Only for an agent on this PC that you trust, like Coco.")
+                            Toggle {
+                                label: qsTr("Trust this agent")
+                                checked: modelData.trusted === true
+                                onToggled: (on) => Agents.setTrusted(permissions.clientId, on)
+                            }
                         }
                         Repeater {
                             model: section.scopes
