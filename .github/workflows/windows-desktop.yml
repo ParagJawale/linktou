@@ -1,0 +1,109 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Windows desktop build for Linktou, so nobody has to build it on a PC.
+#
+# Pollar asked for this: he does not want to install Rust, Qt and the
+# Windows SDK and build the desktop app on his own PC. This workflow does
+# that on GitHub's Windows runner instead. Push it to main (or run it by
+# hand from the Actions tab) and download the finished app from the run.
+#
+# What it does, in order:
+#   1. Checks out the repo and installs the pinned Rust toolchain
+#      (rust-toolchain.toml pins 1.100.0).
+#   2. Installs Qt 6.12.0 (msvc2022_64) with the repo's own composite
+#      action ./.github/actions/install-qt, the same pinned
+#      install-qt-action v4.5.0 + pinned aqtinstall commit the project's
+#      CI uses. No aqtinstall command line is guessed here.
+#   3. Runs the core action tests (cargo test -p nectarlink-actions),
+#      which cover trusted auto-allow and generic direct send (chat.send).
+#   4. Builds the release desktop app and its companion DLLs.
+#   5. Stages a portable folder with windeployqt (Qt DLLs, QML modules,
+#      translations, C++ runtime) via scripts/package.ps1 -StageOnly,
+#      because the bare .exe alone will not start on a PC without Qt.
+#   6. Uploads two artifacts: the bare exe, and the portable folder
+#      (the one to actually run).
+#
+# No secrets are needed. windows-latest already has the Visual Studio
+# 2022 C++ build tools, so nothing else has to be installed. JDK and the
+# Android SDK are NOT needed for this desktop-only build.
+name: Windows desktop exe
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer run on the same branch cancels the older one, like CI does.
+concurrency:
+  group: windows-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  QT_VERSION: "6.12.0"
+
+jobs:
+  windows-desktop:
+    name: Windows desktop exe (x64)
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Install the pinned Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # Only pushes to main save: other runs would fill the 10 GB cache.
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+      - name: Install Qt
+        uses: ./.github/actions/install-qt
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: windows
+          arch: win64_msvc2022_64
+          save: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+      - name: Check Qt is on PATH
+        run: qmake --version
+
+      - name: Core action tests (trusted auto-allow, direct send)
+        run: cargo test --locked -p nectarlink-actions
+
+      - name: Release build
+        # The same set scripts/package.ps1 builds: the app plus the
+        # agent exe, virtual camera, credential provider and shell menu
+        # DLLs, so the staging step below finds them all.
+        run: cargo build --locked --release -p nectarlink-desktop -p nectarlink-mcp -p nectarlink-vcam -p nectarlink-credprov -p nectarlink-shellmenu
+
+      - name: Check the exe starts
+        run: target/release/nectarlink-desktop.exe --version
+
+      - name: Stage the portable folder (Qt DLLs, QML, runtime)
+        shell: pwsh
+        run: ./scripts/package.ps1 -StageOnly -SkipBuild
+
+      - name: Check the staged folder is complete
+        shell: pwsh
+        run: |
+          $stage = 'target/package/Nectarlink'
+          foreach ($file in 'nectarlink-desktop.exe', 'nectarlink-agent.exe', 'nectarlink_vcam.dll', 'nectarlink_credprov.dll', 'nectarlink_shellmenu.dll') {
+            if (-not (Test-Path (Join-Path $stage $file))) { throw "missing staged file: $file" }
+          }
+          Get-ChildItem $stage -File | Select-Object Name, Length
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: linktou-windows-desktop-exe
+          path: target/release/nectarlink-desktop.exe
+          retention-days: 14
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: linktou-windows-desktop-portable
+          path: target/package/Nectarlink
+          retention-days: 14
