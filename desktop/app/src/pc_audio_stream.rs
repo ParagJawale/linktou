@@ -18,6 +18,87 @@ fn pick_target(
     }
 }
 
+/// Who holds the local-speaker mute while PC audio streams to a phone, and
+/// whether this mute is ours to undo.
+///
+/// Phone as speaker used to play on the laptop *and* the phone, and muting
+/// the laptop muted the phone too. Both halves have the same cause: the
+/// stream never muted the local speakers, and the capture it used was the
+/// device loopback, which is the endpoint mix *after* the master volume and
+/// mute. So a mute anywhere silences the phone as well. The fix mutes the
+/// local speakers only while the capture is the process loopback, which
+/// taps each program's sound before it reaches the endpoint and so is
+/// unaffected by the endpoint mute; see the worker in `imp`.
+///
+/// The state machine is pure logic so it can be tested without audio
+/// hardware. Two holders can hold the mute at once (Phone as speaker and a
+/// mirror with sound): the speakers come back only when the last one leaves,
+/// and a mute the user made themselves is never undone by us.
+#[cfg(any(windows, target_os = "linux", test))]
+#[derive(Default, Debug)]
+pub(crate) struct LocalMuteState {
+    holders: u32,
+    muted_by_us: bool,
+}
+
+#[cfg(any(windows, target_os = "linux", test))]
+impl LocalMuteState {
+    /// A new holder wants the local speakers muted. Returns true when the
+    /// caller should mute them now: only the first holder, and only when
+    /// they were not already muted.
+    pub(crate) fn acquire(&mut self, already_muted: bool) -> bool {
+        self.holders = self.holders.saturating_add(1);
+        if self.holders == 1 && !already_muted {
+            self.muted_by_us = true;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// A holder is done. Returns true when the caller should unmute now:
+    /// only the last holder leaving, and only when this mute muted them.
+    pub(crate) fn release(&mut self) -> bool {
+        self.holders = self.holders.saturating_sub(1);
+        self.holders == 0 && std::mem::replace(&mut self.muted_by_us, false)
+    }
+}
+
+/// The local-speaker mute shared by every path that streams PC audio to a
+/// phone (Phone as speaker, and mirroring with sound). Windows and Linux
+/// only: on macOS the ScreenCaptureKit tap is unaffected by the output
+/// mute, so nothing needs muting there.
+#[cfg(any(windows, target_os = "linux"))]
+static LOCAL_MUTE: std::sync::Mutex<LocalMuteState> =
+    std::sync::Mutex::new(LocalMuteState { holders: 0, muted_by_us: false });
+
+/// Mute this PC's speakers while its sound streams to a phone. A no-op on
+/// macOS, where the capture does not depend on the output mute.
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) fn acquire_local_speaker_mute() {
+    let already_muted = crate::win::audio::speaker_state().is_some_and(|(_, muted)| muted);
+    let should_mute = LOCAL_MUTE.lock().unwrap_or_else(|e| e.into_inner()).acquire(already_muted);
+    if should_mute {
+        let _ = crate::win::audio::set_speaker_mute(true);
+    }
+}
+
+/// Undo [`acquire_local_speaker_mute`]: the speakers come back only when
+/// the last holder leaves, and only when this mute muted them.
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) fn release_local_speaker_mute() {
+    let should_unmute = LOCAL_MUTE.lock().unwrap_or_else(|e| e.into_inner()).release();
+    if should_unmute {
+        let _ = crate::win::audio::set_speaker_mute(false);
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+pub(crate) fn acquire_local_speaker_mute() {}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+pub(crate) fn release_local_speaker_mute() {}
+
 #[cfg(any(windows, test))]
 mod mixer {
     use std::{
@@ -199,6 +280,35 @@ mod tests {
         assert_eq!(pick_target(Some(a), &[b]), None);
         assert_eq!(pick_target(None, &[b, a]), Some(b));
         assert_eq!(pick_target(None, &[]), None);
+    }
+
+    #[test]
+    fn local_speaker_mute_is_held_by_the_last_holder() {
+        use super::LocalMuteState;
+
+        // First holder, speakers live: mute now.
+        let mut state = LocalMuteState::default();
+        assert!(state.acquire(false));
+        // Second holder (a mirror starting while Phone as speaker streams):
+        // nothing to do, the speakers are already muted.
+        assert!(!state.acquire(true));
+        // First holder leaves: still held by the second.
+        assert!(!state.release());
+        // Last holder leaves: unmute now.
+        assert!(state.release());
+        // A spare release never unmutes again.
+        assert!(!state.release());
+    }
+
+    #[test]
+    fn local_speaker_mute_never_undoes_the_users_own_mute() {
+        use super::LocalMuteState;
+
+        // The user muted the laptop themselves before Phone as speaker
+        // started: we hold nothing to undo, so stopping must not unmute.
+        let mut state = LocalMuteState::default();
+        assert!(!state.acquire(true));
+        assert!(!state.release());
     }
 
     #[test]
@@ -1068,6 +1178,32 @@ mod imp {
         is_process_loopback: bool,
     }
 
+    /// Holds the shared local-speaker mute for one capture cycle: acquired
+    /// only when the capture is the process loopback, so the mute can never
+    /// silence the phone, and released when the cycle ends, so the speakers
+    /// come back the moment the phone stops listening.
+    #[cfg(windows)]
+    struct LocalMuteGuard(bool);
+
+    #[cfg(windows)]
+    impl LocalMuteGuard {
+        fn new(held: bool) -> Self {
+            if held {
+                super::acquire_local_speaker_mute();
+            }
+            Self(held)
+        }
+    }
+
+    #[cfg(windows)]
+    impl Drop for LocalMuteGuard {
+        fn drop(&mut self) {
+            if self.0 {
+                super::release_local_speaker_mute();
+            }
+        }
+    }
+
     /// The capture client, its rate, channels and bits per sample. Normally what
     /// the default output plays. With `without_own`, every program's sound but
     /// NectarLink's (Windows version 2004 and later), for while it plays a phone's
@@ -1415,12 +1551,25 @@ mod imp {
             return Ok(());
         };
 
-        let without_own = crate::win::audio_out::playing();
+        // Phone as speaker must capture each program's sound *before* it
+        // reaches the endpoint, not the endpoint's own mix: the device
+        // loopback is the mix after the master volume and mute, so muting
+        // the laptop to keep its speakers quiet would mute the phone too,
+        // and the user muting the laptop did exactly that. Process loopback
+        // excludes only NectarLink's own tree, so its own playback can never
+        // echo back to the phone (#282); sounds rendered on other endpoints
+        // are subtracted by the mixer below (#281).
+        let without_own = true;
         let stream = open_capture(without_own)?;
         let rate = stream.rate;
         let channels = stream.channels;
         let bits_per_sample = stream.bits_per_sample;
         let use_mixer = stream.is_process_loopback && bits_per_sample == 32;
+        // Mute the local speakers while this capture runs, but only when it
+        // is the process loopback: on the device loopback fallback the mute
+        // would silence the phone as well, so then the laptop keeps playing
+        // (the old behaviour) rather than the phone going quiet.
+        let _local_mute = LocalMuteGuard::new(stream.is_process_loopback);
         let mut watcher = use_mixer.then(SessionWatcher::new);
 
         let mut enhancer = SpeakerEnhancer::new(rate);
@@ -1447,11 +1596,6 @@ mod imp {
             // Another phone asked for the sound (it watches the PC's playback):
             // start over for that one.
             if target() != wanted && target().is_some_and(|t| peers.contains(&t)) {
-                break 'capture;
-            }
-            // NectarLink started or stopped playing a phone's sound here: capture
-            // the other way from now on.
-            if crate::win::audio_out::playing() != without_own {
                 break 'capture;
             }
 
@@ -1629,6 +1773,113 @@ mod imp {
             eprintln!("whole output {everything}, without NectarLink {without_us}");
             assert!(everything > 0.001, "the whole output didn't pick the tone up: {everything}");
             assert!(without_us < everything / 10.0, "own sound got through: {without_us} vs {everything}");
+        }
+
+        /// Muting the laptop must not silence what the phone hears. The
+        /// device loopback is the endpoint mix *after* the master mute, so
+        /// it goes quiet; the process loopback taps a program's sound before
+        /// it reaches the endpoint, so it keeps playing. Phone as speaker
+        /// broke exactly here: it captured the device loopback and never
+        /// muted the laptop, so the sound played on both, and muting the
+        /// laptop muted the phone too. Needs a sound device, so it runs by
+        /// hand: `cargo test -- --ignored muted_speakers`.
+        #[cfg(windows)]
+        #[test]
+        #[ignore]
+        fn muted_speakers_do_not_silence_the_process_loopback() {
+            use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+            // SAFETY: COM for this test thread.
+            let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+
+            // The speakers come back as they were, even if an assert fails.
+            struct UnmuteOnDrop(bool);
+            impl Drop for UnmuteOnDrop {
+                fn drop(&mut self) {
+                    if !self.0 {
+                        let _ = crate::win::audio::set_speaker_mute(false);
+                    }
+                }
+            }
+            let was_muted = crate::win::audio::speaker_state().is_some_and(|(_, muted)| muted);
+            let _restore = UnmuteOnDrop(was_muted);
+
+            let drain = |capture: &IAudioCaptureClient, bits: u16| -> f32 {
+                let mut loudest = 0f32;
+                // SAFETY: draining the capture as the worker does.
+                unsafe {
+                    while capture.GetNextPacketSize().unwrap_or(0) > 0 {
+                        let (mut data, mut frames, mut flags) = (std::ptr::null_mut(), 0u32, 0u32);
+                        if capture.GetBuffer(&mut data, &mut frames, &mut flags, None, None).is_err() {
+                            break;
+                        }
+                        if !data.is_null() && flags & (AUDCLNT_BUFFERFLAGS_SILENT.0 as u32) == 0 {
+                            let n = frames as usize * 2;
+                            let peak = if bits == 32 {
+                                std::slice::from_raw_parts(data.cast::<f32>(), n)
+                                    .iter()
+                                    .fold(0f32, |m, s| m.max(s.abs()))
+                            } else {
+                                std::slice::from_raw_parts(data.cast::<i16>(), n)
+                                    .iter()
+                                    .fold(0f32, |m, s| m.max(f32::from(s.unsigned_abs()) / 32_768.0))
+                            };
+                            loudest = loudest.max(peak);
+                        }
+                        let _ = capture.ReleaseBuffer(frames);
+                    }
+                }
+                loudest
+            };
+
+            // This process's own sound, tapped before it reaches the
+            // endpoint: the capture Phone as speaker now uses.
+            let (own_client, own_capture, own_bits) =
+                start_process_loopback(std::process::id(), false, true).expect("a process loopback capture");
+            // SAFETY: the whole output, as the old capture did it.
+            let (all, all_capture, all_bits) = unsafe {
+                let enumerator: IMMDeviceEnumerator =
+                    CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).unwrap();
+                let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole).unwrap();
+                let client: IAudioClient = device.Activate(CLSCTX_ALL, None).unwrap();
+                let mix = client.GetMixFormat().unwrap();
+                let bits = (*mix).wBitsPerSample;
+                client
+                    .Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, 100_000, 0, mix, None)
+                    .unwrap();
+                let capture: IAudioCaptureClient = client.GetService().unwrap();
+                client.Start().unwrap();
+                (client, capture, bits)
+            };
+
+            let player = crate::win::audio_out::Player::start(48_000, 2).expect("a sound device");
+            // About -50 dB, in 100 ms pieces as the mirror plays them.
+            let piece: Vec<u8> = (0..4_800)
+                .flat_map(|i| {
+                    let s = ((i as f32 * 400.0 * std::f32::consts::TAU / 48_000.0).sin() * 100.0) as i16;
+                    [s.to_le_bytes(), s.to_le_bytes()].concat()
+                })
+                .collect();
+            // Mute the laptop: the phone must keep hearing the tone.
+            crate::win::audio::set_speaker_mute(true).expect("muting the speakers");
+            let (mut own_peak, mut all_peak) = (0f32, 0f32);
+            for _ in 0..20 {
+                player.push(piece.clone());
+                std::thread::sleep(Duration::from_millis(100));
+                own_peak = own_peak.max(drain(&own_capture, own_bits));
+                all_peak = all_peak.max(drain(&all_capture, all_bits));
+            }
+            drop(player);
+            // SAFETY: done with them.
+            unsafe {
+                let _ = own_client.Stop();
+                let _ = all.Stop();
+            }
+            eprintln!("process loopback while muted {own_peak}, device loopback while muted {all_peak}");
+            assert!(own_peak > 0.001, "muting the speakers silenced the process loopback");
+            assert!(
+                all_peak < own_peak / 10.0,
+                "the device loopback kept playing while muted: {all_peak} vs {own_peak}"
+            );
         }
 
         #[test]

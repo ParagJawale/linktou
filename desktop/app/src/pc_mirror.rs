@@ -4148,7 +4148,8 @@ mod imp {
     }
 
     /// Whether the sound went to the phone, and where, before any of this;
-    /// and whether this muted the speakers (they weren't already).
+    /// and whether this holds the shared local-speaker mute (see
+    /// [`crate::pc_audio_stream::acquire_local_speaker_mute`]).
     static BEFORE: Mutex<Option<(bool, Option<DeviceId>, bool)>> = Mutex::new(None);
     static NEWEST: AtomicU64 = AtomicU64::new(0);
 
@@ -4157,11 +4158,20 @@ mod imp {
             let generation = NEWEST.fetch_add(1, Ordering::AcqRel) + 1;
             let mut before = BEFORE.lock().unwrap_or_else(|e| e.into_inner());
             if before.is_none() {
-                let muted = MUTE_WHILE_WATCHED.load(Ordering::Relaxed)
-                    && win::audio::speaker_state().is_some_and(|(_, muted)| !muted)
-                    && win::audio::set_speaker_mute(true).is_ok();
-                *before =
-                    Some((crate::pc_audio_stream::is_enabled(), crate::pc_audio_stream::target(), muted));
+                // Mute through the shared guard, not directly: Phone as
+                // speaker may already hold it, and this must not unmute
+                // under it (or be unmuted by it) when either side stops.
+                let holds_mute = if MUTE_WHILE_WATCHED.load(Ordering::Relaxed) {
+                    crate::pc_audio_stream::acquire_local_speaker_mute();
+                    true
+                } else {
+                    false
+                };
+                *before = Some((
+                    crate::pc_audio_stream::is_enabled(),
+                    crate::pc_audio_stream::target(),
+                    holds_mute,
+                ));
             }
             crate::pc_audio_stream::set_target(Some(peer));
             crate::pc_audio_stream::set_enabled(true);
@@ -4180,9 +4190,9 @@ mod imp {
             };
             crate::pc_audio_stream::set_target(was_target);
             crate::pc_audio_stream::set_enabled(was_on);
-            // Unmuted only if this muted it.
+            // Release the shared mute only if this session holds it.
             if muted {
-                let _ = win::audio::set_speaker_mute(false);
+                crate::pc_audio_stream::release_local_speaker_mute();
             }
         }
     }
