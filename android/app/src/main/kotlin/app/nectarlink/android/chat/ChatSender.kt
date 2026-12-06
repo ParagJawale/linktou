@@ -57,15 +57,22 @@ object ChatSender {
         if (recipient.isBlank() || text.isBlank()) {
             return ChatSendResult(false, "unsupported", false, "invalid-arguments")
         }
+        var unavailable: ChatSendResult? = null
         if (ChatSendAccessibilityService.enabled(context)) {
             val outcome = ChatSendAccessibilityService.send(context, app, recipient, text)
             if (outcome.sent || outcome.detail != "service-unavailable") return outcome
+            unavailable = outcome
             Log.i(TAG, "accessibility sender unavailable for $app, trying elevated")
         }
         if (Elevated.hasCapability(NectarlinkServiceContract.CAP_INPUT_INJECTION)) {
             return sendElevated(context, app, pkg, recipient, text)
         }
-        return ChatSendResult(false, "unsupported", false, "no-transport")
+        // The sender is switched on but has not reconnected yet: Android drops an
+        // accessibility service when its app's process restarts (an update, a
+        // crash, `am instrument`) and leaves it marked crashed until something
+        // rebinds it. That is temporary and worth retrying, so report it as such
+        // instead of claiming this device cannot send messages at all.
+        return unavailable ?: ChatSendResult(false, "unsupported", false, "no-transport")
     }
 
     /**
