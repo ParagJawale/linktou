@@ -489,6 +489,95 @@ fn chat_send_is_high_risk_and_always_asks() {
     assert_eq!(def.target, Target::Device);
 }
 
+#[test]
+fn pc_control_actions_are_high_risk_and_always_ask() {
+    // Like chat.send: High risk + Always, on this PC (no device), under
+    // the pc_actions scope, so the trusted flag is the only way they
+    // skip the popup.
+    for id in ["pc.launch_app", "pc.run_command"] {
+        let def =
+            nectarlink_actions::registry::all().iter().find(|a| a.id == id).unwrap_or_else(|| panic!("{id}"));
+        assert_eq!(def.risk, Risk::High, "{id}");
+        assert_eq!(def.confirm, ConfirmRule::Always, "{id}");
+        assert_eq!(def.rate, RateClass::Sensitive, "{id}");
+        assert_eq!(def.target, Target::None, "{id}");
+        assert_eq!(def.grant(), Grant::new(Scope::PcActions, Access::Write), "{id}");
+    }
+}
+
+#[tokio::test]
+async fn pc_launch_app_rejects_unknown_apps_before_touching_the_host() {
+    use nectarlink_actions::handlers;
+    let host = Arc::new(FakeHost::default());
+    let ctx = nectarlink_actions::Ctx::for_test(host, None, BTreeSet::new());
+    let args = json!({ "app": "word", "args": null });
+    assert_eq!(handlers::pc_launch_app(ctx, args).await.unwrap_err().code, Code::InvalidArguments);
+    let host = Arc::new(FakeHost::default());
+    let ctx = nectarlink_actions::Ctx::for_test(host, None, BTreeSet::new());
+    let args = json!({ "app": "C:\\Windows\\notepad.exe", "args": null });
+    assert_eq!(handlers::pc_launch_app(ctx, args).await.unwrap_err().code, Code::InvalidArguments);
+}
+
+#[tokio::test]
+async fn pc_run_command_rejects_dangerous_commands_before_touching_the_host() {
+    use nectarlink_actions::handlers;
+    for command in [
+        "Remove-Item C:\\temp\\x -Recurse",
+        "net user bob secret",
+        "curl https://example.com/x.exe -o x.exe",
+        "Get-Credential",
+        "powershell -ExecutionPolicy Bypass -File x.ps1",
+    ] {
+        let host = Arc::new(FakeHost::default());
+        let ctx = nectarlink_actions::Ctx::for_test(host, None, BTreeSet::new());
+        let args = json!({ "command": command, "cwd": null });
+        assert_eq!(
+            handlers::pc_run_command(ctx, args).await.unwrap_err().code,
+            Code::InvalidArguments,
+            "{command}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn pc_run_command_reaches_the_host_for_a_safe_command() {
+    use nectarlink_actions::handlers;
+    // The fake host has no PC control, so a safe command gets past
+    // validation and is refused as Unsupported, not as bad arguments.
+    let host = Arc::new(FakeHost::default());
+    let ctx = nectarlink_actions::Ctx::for_test(host, None, BTreeSet::new());
+    let args = json!({ "command": "git status", "cwd": null });
+    assert_eq!(handlers::pc_run_command(ctx, args).await.unwrap_err().code, Code::Unsupported);
+    let host = Arc::new(FakeHost::default());
+    let ctx = nectarlink_actions::Ctx::for_test(host, None, BTreeSet::new());
+    let args = json!({ "app": "notepad", "args": null });
+    assert_eq!(handlers::pc_launch_app(ctx, args).await.unwrap_err().code, Code::Unsupported);
+}
+
+#[tokio::test]
+async fn a_trusted_agent_skips_the_popup_for_pc_control_but_is_still_logged() {
+    let s = setup_with(
+        FakeHost::default(),
+        &[(Scope::PcActions, Access::Write)],
+        nectarlink_actions::registry::all(),
+    );
+    {
+        let mut client = s.gw.store().client(&s.client_id).unwrap().unwrap();
+        client.trusted = true;
+        s.gw.store().update_client(&client).unwrap();
+    }
+    // The fake host cannot launch anything, so this fails as
+    // Unsupported, but only after the gateway skipped the popup: no
+    // confirmation was asked, and the audit log says trusted.
+    let err = s.gw.invoke(&s.caller, "pc.launch_app", json!({ "app": "notepad" })).await.unwrap_err();
+    assert_eq!(err.code, Code::Unsupported);
+    assert!(s.host.asked.lock().unwrap().is_empty(), "never asked");
+    let log = s.gw.store().activity(Some(&s.client_id), 10).unwrap();
+    assert_eq!(log.len(), 1);
+    assert_eq!(log[0].confirm, "trusted", "the audit log still says how it ran");
+    assert_eq!(log[0].action, "pc.launch_app");
+}
+
 #[tokio::test]
 async fn chat_send_rejects_bad_arguments_before_touching_a_device() {
     use nectarlink_actions::handlers;

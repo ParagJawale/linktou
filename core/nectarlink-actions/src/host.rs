@@ -62,6 +62,27 @@ pub trait ActionHost: Send + Sync + std::fmt::Debug {
     /// Locks this PC.
     fn pc_lock(&self) -> Result<(), String>;
 
+    /// Launches an allowlisted app on this PC (`pc.launch_app`). The
+    /// app name and arguments are already checked by
+    /// [`crate::pc_control`]; a host that cannot launch apps answers
+    /// with `UNSUPPORTED`.
+    fn pc_launch_app(&self, _app: &str, _args: Option<&str>) -> Result<(), String> {
+        Err(UNSUPPORTED.into())
+    }
+
+    /// Runs one checked command on this PC (`pc.run_command`) and
+    /// returns its capped output. The command and folder are already
+    /// checked by [`crate::pc_control`]; a host that cannot run
+    /// commands answers with `UNSUPPORTED`. Never elevated, never
+    /// interactive, never past the run timeout.
+    fn pc_run_command(
+        &self,
+        _command: &str,
+        _cwd: Option<&str>,
+    ) -> Result<crate::pc_control::PcRunOutput, String> {
+        Err(UNSUPPORTED.into())
+    }
+
     /// The transfers the app shows (running and recent), as JSON objects.
     fn transfers(&self) -> Vec<serde_json::Value>;
 

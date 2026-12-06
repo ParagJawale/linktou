@@ -853,6 +853,59 @@ handler!(media_control, MediaControlArgs, |ctx, a| {
 
 // ---- This PC ----
 
+/// An app to launch on this PC, from the allowlist in `pc_control`.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PcLaunchArgs {
+    /// The app name, such as `notepad` or `code`. No paths.
+    pub app: String,
+    /// Arguments for the app, at most 500 characters, no shell characters.
+    pub args: Option<String>,
+}
+
+/// One command to run on this PC, checked by `pc_control` first.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PcRunArgs {
+    /// The command, at most 2000 characters, starting with an allowed tool.
+    pub command: String,
+    /// The folder to run it in, a drive path or `.`. Left out for the app folder.
+    pub cwd: Option<String>,
+}
+
+handler!(pc_launch_app, PcLaunchArgs, |ctx, a| {
+    let exe = crate::pc_control::resolve_app(&a.app).map_err(ActionError::invalid)?;
+    let args = crate::pc_control::validate_app_args(a.args.as_deref()).map_err(ActionError::invalid)?;
+    ctx.host.pc_launch_app(&exe, args.as_deref()).map_err(|e| {
+        if e == crate::host::UNSUPPORTED {
+            ActionError::new(crate::error::Code::Unsupported, e)
+        } else {
+            ActionError::internal(e)
+        }
+    })?;
+    Ok(json!({ "launched": exe }))
+});
+
+handler!(pc_run_command, PcRunArgs, |ctx, a| {
+    let checked = crate::pc_control::validate_run_command(&a.command, a.cwd.as_deref())
+        .map_err(ActionError::invalid)?;
+    let out = ctx.host.pc_run_command(&checked.command, checked.cwd.as_deref()).map_err(|e| {
+        if e == crate::host::UNSUPPORTED {
+            ActionError::new(crate::error::Code::Unsupported, e)
+        } else {
+            ActionError::internal(e)
+        }
+    })?;
+    Ok(json!({
+        "exit_code": out.exit_code,
+        "stdout": out.stdout,
+        "stderr": out.stderr,
+        "timed_out": out.timed_out,
+        "truncated": out.truncated,
+        "_untrusted": ["stdout", "stderr"],
+    }))
+});
+
 handler!(pc_lock, NoArgs, |ctx, _a| {
     ctx.host.pc_lock().map_err(ActionError::internal)?;
     Ok(ok())

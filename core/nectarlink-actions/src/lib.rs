@@ -17,6 +17,7 @@ pub mod handlers;
 pub mod host;
 pub mod more;
 pub mod paths;
+pub mod pc_control;
 pub mod ratelimit;
 pub mod registry;
 pub mod store;

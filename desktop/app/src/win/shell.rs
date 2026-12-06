@@ -285,6 +285,107 @@ pub fn run_command(command: &str) -> Result<(), String> {
         .map_err(|e| format!("failed to run command: {e}"))
 }
 
+/// Runs one agent-checked command in PowerShell and returns its output,
+/// capped and timed out (docs/protocol/pc-control.md).
+///
+/// Never elevated: PowerShell runs as this app, with no `-Verb RunAs`
+/// and no window. The command itself was already checked by
+/// `nectarlink_actions::pc_control` before it reaches here, and is
+/// checked again, so this never runs a command the gateway refused.
+/// Output is read on background threads while the child runs, so a
+/// chatty command cannot block on a full pipe; the child is killed
+/// after [`DESKTOP_WAIT_SECS`] and the run reports `timed_out`.
+pub fn run_command_capture(
+    command: &str,
+    cwd: Option<&str>,
+) -> Result<nectarlink_actions::pc_control::PcRunOutput, String> {
+    use nectarlink_actions::pc_control::{DESKTOP_WAIT_SECS, PcRunOutput, truncate_output};
+    use std::{
+        os::windows::process::CommandExt,
+        time::{Duration, Instant},
+    };
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let checked = nectarlink_actions::pc_control::validate_run_command(command, cwd)?;
+    let mut cmd = std::process::Command::new("powershell.exe");
+    cmd.args(["-NoProfile", "-NonInteractive", "-Command", &checked.command])
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    if let Some(dir) = &checked.cwd {
+        cmd.current_dir(dir);
+    }
+    let mut child = cmd.spawn().map_err(|e| format!("failed to run command: {e}"))?;
+    // Read both pipes on their own threads, keeping only the cap and
+    // draining the rest, so the child never blocks on a full pipe.
+    let stdout_thread = {
+        let mut out = child.stdout.take();
+        std::thread::spawn(move || read_pipe_capped(&mut out))
+    };
+    let stderr_thread = {
+        let mut err = child.stderr.take();
+        std::thread::spawn(move || read_pipe_capped(&mut err))
+    };
+    let started = Instant::now();
+    let mut timed_out = false;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) => {
+                if started.elapsed() >= Duration::from_secs(DESKTOP_WAIT_SECS) {
+                    timed_out = true;
+                    let _ = child.kill();
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(e) => return Err(format!("failed to wait for command: {e}")),
+        }
+    }
+    let status = child.wait().map_err(|e| format!("failed to wait for command: {e}"))?;
+    let (stdout_bytes, stdout_truncated) =
+        stdout_thread.join().map_err(|_| "failed to read command output".to_owned())?;
+    let (stderr_bytes, stderr_truncated) =
+        stderr_thread.join().map_err(|_| "failed to read command output".to_owned())?;
+    let (stdout, stdout_cut) = truncate_output(String::from_utf8_lossy(&stdout_bytes).into_owned());
+    let (stderr, stderr_cut) = truncate_output(String::from_utf8_lossy(&stderr_bytes).into_owned());
+    Ok(PcRunOutput {
+        exit_code: if timed_out { None } else { status.code() },
+        stdout,
+        stderr,
+        timed_out,
+        truncated: stdout_truncated || stderr_truncated || stdout_cut || stderr_cut,
+    })
+}
+
+/// Reads a child's pipe to the end, keeping the first
+/// [`OUTPUT_MAX_BYTES`] bytes and draining the rest.
+fn read_pipe_capped(pipe: &mut Option<impl std::io::Read>) -> (Vec<u8>, bool) {
+    use nectarlink_actions::pc_control::OUTPUT_MAX_BYTES;
+    let mut kept = Vec::new();
+    let mut truncated = false;
+    let mut buf = [0u8; 8192];
+    let Some(pipe) = pipe.as_mut() else { return (kept, false) };
+    loop {
+        match pipe.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                if kept.len() < OUTPUT_MAX_BYTES {
+                    let room = OUTPUT_MAX_BYTES - kept.len();
+                    kept.extend_from_slice(&buf[..n.min(room)]);
+                    if n > room {
+                        truncated = true;
+                    }
+                } else {
+                    truncated = true;
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    (kept, truncated)
+}
+
 /// Moves `path` to the Recycle Bin. On a drive without one, such as a network
 /// share, Windows deletes it instead.
 pub fn recycle_file(path: &std::path::Path) -> Result<(), String> {

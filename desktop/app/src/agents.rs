@@ -411,6 +411,35 @@ impl ActionHost for DesktopHost {
         crate::win::shell::lock()
     }
 
+    fn pc_launch_app(&self, app: &str, args: Option<&str>) -> Result<(), String> {
+        // The gateway already checked the app and arguments against the
+        // allowlist; check again here, so a caller that reaches this
+        // host any other way gets the same rules.
+        #[cfg(windows)]
+        {
+            let exe = nectarlink_actions::pc_control::resolve_app(app)?;
+            let args = nectarlink_actions::pc_control::validate_app_args(args)?;
+            crate::win::shell::run(std::path::Path::new(&exe), args.as_deref().unwrap_or(""))
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (app, args);
+            Err(nectarlink_actions::host::UNSUPPORTED.into())
+        }
+    }
+
+    #[cfg(windows)]
+    fn pc_run_command(
+        &self,
+        command: &str,
+        cwd: Option<&str>,
+    ) -> Result<nectarlink_actions::pc_control::PcRunOutput, String> {
+        // Same check again here, so this host never runs a command the
+        // gateway would have refused.
+        let checked = nectarlink_actions::pc_control::validate_run_command(command, cwd)?;
+        crate::win::shell::run_command_capture(&checked.command, checked.cwd.as_deref())
+    }
+
     fn transfers(&self) -> Vec<Value> {
         core_host::host().hub.read(|s| {
             s.transfers
