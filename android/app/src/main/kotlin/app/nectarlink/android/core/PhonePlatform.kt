@@ -16,6 +16,7 @@ import android.os.Bundle
 import android.util.Log
 import app.nectarlink.android.calls.PhoneCalls
 import app.nectarlink.android.camera.ContinuityCameraRequests
+import app.nectarlink.android.chat.ChatSender
 import app.nectarlink.android.clipboard.PhoneClipboard
 import app.nectarlink.android.contacts.PhoneContacts
 import app.nectarlink.android.notifications.NotificationListener
@@ -38,6 +39,7 @@ import app.nectarlink.android.webcam.WebcamRequests
 import app.nectarlink.android.webcam.WebcamService
 import app.nectarlink.core.CallCommand
 import app.nectarlink.core.CallLogEntry
+import app.nectarlink.core.ChatSendResult
 import app.nectarlink.core.Contact
 import app.nectarlink.core.SmsAttachment
 import app.nectarlink.core.SmsMessage
@@ -453,8 +455,8 @@ internal class PhonePlatform(
 
     override fun smsSend(to: List<String>, body: String): Boolean = sms().send(to, body)
 
-    override fun chatSend(app: String, recipient: String, text: String): app.nectarlink.core.ChatSendResult =
-        app.nectarlink.android.chat.ChatSender.send(context, app, recipient, text)
+    override fun chatSend(app: String, recipient: String, text: String): ChatSendResult =
+        ChatSender.send(context, app, recipient, text)
 
     override fun sendSmsWithAttachments(to: List<String>, body: String, attachments: List<SmsAttachment>): Boolean =
         sms().send(to, body, attachments)

@@ -6,6 +6,7 @@ import app.nectarlink.android.diag.Crashes
 import app.nectarlink.core.CallCommand
 import app.nectarlink.core.CallLogEntry
 import app.nectarlink.core.CallSim
+import app.nectarlink.core.ChatSendResult
 import app.nectarlink.core.Contact
 import app.nectarlink.core.FileToSend
 import app.nectarlink.core.LinuxUnlockAttempt
@@ -224,8 +225,8 @@ internal class GuardedPlatform internal constructor(
 
     override fun smsSend(to: List<String>, body: String): Boolean = guard("smsSend", false) { inner.smsSend(to, body) }
 
-    override fun chatSend(app: String, recipient: String, text: String): app.nectarlink.core.ChatSendResult =
-        guard("chatSend", app.nectarlink.core.ChatSendResult(false, "unsupported", false, "guarded")) {
+    override fun chatSend(app: String, recipient: String, text: String): ChatSendResult =
+        guard("chatSend", ChatSendResult(false, "unsupported", false, "guarded")) {
             inner.chatSend(app, recipient, text)
         }
 

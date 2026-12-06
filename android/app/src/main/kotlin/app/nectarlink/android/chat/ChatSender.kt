@@ -6,11 +6,11 @@ import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import app.nectarlink.android.elevated.Elevated
-import app.nectarlink.android.elevated.NectarlinkServiceContract
 import app.nectarlink.android.mirror.InputService
 import app.nectarlink.core.ChatSendResult
 import app.nectarlink.core.MirrorInputEvent
 import app.nectarlink.core.TouchPhase
+import app.nectarlink.services.client.NectarlinkServiceContract
 import java.net.URLEncoder
 
 /**
