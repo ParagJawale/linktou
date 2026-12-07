@@ -30,6 +30,13 @@ class ChatSendFieldTest {
         text = "Hi Christy, this is a test message",
         className = "android.widget.TextView",
     )
+    private val searchBox = Node(
+        editable = true,
+        focused = false,
+        hint = "Search",
+        text = "",
+        className = "android.widget.EditText",
+    )
 
     @Test
     fun `a focused box wins over a hinted one`() {
@@ -101,5 +108,36 @@ class ChatSendFieldTest {
         assertTrue(ChatSendField.boxIsEmpty("", false))
         assertTrue(ChatSendField.boxIsEmpty("typed", true))
         assertFalse(ChatSendField.boxIsEmpty("typed", false))
+    }
+
+    @Test
+    fun `a search box is never picked when a message field is present`() {
+        val root = Node(false, false, null, null, "android.widget.FrameLayout", listOf(searchBox, box))
+        assertEquals(box, ChatSendField.findField(root))
+    }
+
+    @Test
+    fun `a search box alone means no field`() {
+        val root = Node(false, false, null, null, "android.widget.FrameLayout", listOf(searchBox))
+        assertNull(ChatSendField.findField(root))
+    }
+
+    @Test
+    fun `the lowest editable field wins over a higher one`() {
+        val high = otherBox.copy(bottom = 200)
+        val low = otherBox.copy(bottom = 1800)
+        val root = Node(false, false, null, null, "android.widget.FrameLayout", listOf(low, high))
+        assertEquals(low, ChatSendField.findField(root))
+    }
+
+    @Test
+    fun `search is recognised by hint, description, view id, or exact text`() {
+        assertTrue(ChatSendField.isSearchNode("Search", "", null, null))
+        assertTrue(ChatSendField.isSearchNode(null, "", "Search messages", null))
+        assertTrue(ChatSendField.isSearchNode(null, "", null, "org.telegram.messenger:id/search_text"))
+        assertTrue(ChatSendField.isSearchNode(null, "Search", null, null))
+        assertFalse(ChatSendField.isSearchNode("Message", "", null, null))
+        assertFalse(ChatSendField.isSearchNode(null, "search the web for it", null, null))
+        assertFalse(ChatSendField.isSearchNode(null, "", null, "com.whatsapp:id/entry"))
     }
 }

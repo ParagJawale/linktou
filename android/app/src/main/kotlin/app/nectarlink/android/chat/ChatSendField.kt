@@ -14,6 +14,13 @@ package app.nectarlink.android.chat
  * with a tap to focus in between, and prefers a focused box, then one
  * whose hint says it is the message box, then any editable node.
  *
+ * Never a search box (2026-12-08): a Telegram send typed into the
+ * Search field, so nodes whose hint, text, content description or view
+ * id suggests search are excluded, the lowest editable field on screen
+ * wins over a higher one (the message box sits at the bottom, a search
+ * box at the top), and after typing, the sender checks the text landed
+ * in the message field before pressing Send.
+ *
  * Nothing here sees the recipient or the message text beyond matching it
  * for verification; callers must not log either.
  */
@@ -27,6 +34,10 @@ object ChatSendField {
         val text: String?,
         val className: String?,
         val children: List<Node> = emptyList(),
+        val contentDescription: String? = null,
+        val viewId: String? = null,
+        /** Bottom edge on screen; the message box sits lowest, a search box at the top. */
+        val bottom: Int = 0,
     )
 
     /** Hints a chat app puts on its message box. */
@@ -51,17 +62,36 @@ object ChatSendField {
     }
 
     /**
-     * The message box in [root], or null: a focused editable box first,
-     * then one whose hint says it is the message box, then any editable
+     * Whether a node is a search box: its hint, content description or
+     * view id contains "search". Its text only counts when it is exactly
+     * the word "search", a placeholder exposed as text: a typed message
+     * that merely contains the word must not be mistaken for a search
+     * box, and the find runs before typing, when the box is empty.
+     */
+    fun isSearchNode(hint: String?, text: String?, contentDescription: String?, viewId: String?): Boolean {
+        if (hint?.contains("search", ignoreCase = true) == true) return true
+        if (contentDescription?.contains("search", ignoreCase = true) == true) return true
+        if (viewId?.contains("search", ignoreCase = true) == true) return true
+        return text?.trim()?.equals("search", ignoreCase = true) == true
+    }
+
+    /**
+     * The message box in [root], or null: never a search box, then a
+     * focused editable box, then one whose hint says it is the message
+     * box, then the lowest editable node on screen (the message box
+     * sits at the bottom, a search box at the top), then any editable
      * node, depth first.
      */
     fun findField(root: Node?): Node? {
         if (root == null) return null
         val all = ArrayList<Node>()
         collectEditable(root, all)
-        return all.firstOrNull { it.focused }
-            ?: all.firstOrNull { isMessageHint(it.hint) }
-            ?: all.firstOrNull()
+        val candidates = all.filterNot { isSearchNode(it.hint, it.text, it.contentDescription, it.viewId) }
+        if (candidates.isEmpty()) return null
+        return candidates.firstOrNull { it.focused }
+            ?: candidates.firstOrNull { isMessageHint(it.hint) }
+            ?: candidates.maxByOrNull { it.bottom }
+            ?: candidates.firstOrNull()
     }
 
     private fun collectEditable(node: Node, out: MutableList<Node>) {

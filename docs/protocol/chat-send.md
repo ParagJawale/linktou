@@ -121,6 +121,14 @@ route's own outcome is reported as-is (2026-12-08): collapsing it to
 on and the 25 s field wait had run. `no-transport` now only means the
 Accessibility route was never attempted at all.
 
+Never a search box (2026-12-08): a Telegram send typed the message
+into the Search field, so the finder excludes nodes whose hint, text,
+content description or view id suggests search, prefers the lowest
+editable field on screen (the message box sits at the bottom, a search
+box at the top), and after typing checks the text landed in the message
+field before pressing Send (`typed-in-search` when it landed in a
+search box instead).
+
 ## 8. Return to previous app (2026-12-08)
 
 A send opens the chat app in front of whatever the user had open, and

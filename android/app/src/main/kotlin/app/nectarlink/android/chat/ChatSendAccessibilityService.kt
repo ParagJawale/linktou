@@ -131,6 +131,11 @@ class ChatSendAccessibilityService : AccessibilityService() {
         if (!setText(box, text)) {
             return ChatSendResult(false, "accessibility", false, "could-not-type")
         }
+        // Guard: the typed text must be in the message field, not a
+        // search box. A fresh chat can leave a search field as the first
+        // editable node (2026-12-08: a Telegram send typed into Search),
+        // so re-find the field on a fresh tree and check before Send.
+        typedIntoMessageField(pkg, text)?.let { return it }
         // The keyboard opening changes the window: re-read the root before
         // looking for Send, or the press runs on a stale tree.
         if (!pressSend(box)) {
@@ -157,7 +162,8 @@ class ChatSendAccessibilityService : AccessibilityService() {
         while (System.currentTimeMillis() < deadline) {
             val root = windowRoot(pkg)
             if (root != null) {
-                findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { isEditable(it) }?.let { return it }
+                findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                    ?.takeIf { isEditable(it) && !isSearchNode(it) }?.let { return it }
                 findEditable(root)?.let { return it }
             }
             lock.withLock { changed.await(POLL_MS, TimeUnit.MILLISECONDS) }
@@ -229,13 +235,59 @@ class ChatSendAccessibilityService : AccessibilityService() {
             node.className?.toString(),
         )
 
-    /** The message box: a hinted box first, then any editable node. */
+    /** The message box: never a search box, then focused, hinted, lowest on screen. */
     private fun findEditable(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
         if (node == null) return null
         val editables = ArrayList<AccessibilityNodeInfo>()
         collectEditable(node, editables)
-        return editables.firstOrNull { ChatSendField.isMessageHint(it.hintText?.toString()) }
-            ?: editables.firstOrNull()
+        val candidates = editables.filterNot { isSearchNode(it) }
+        if (candidates.isEmpty()) return null
+        return candidates.firstOrNull { it.isFocused }
+            ?: candidates.firstOrNull { ChatSendField.isMessageHint(it.hintText?.toString()) }
+            ?: candidates.maxByOrNull { boundsBottom(it) }
+            ?: candidates.firstOrNull()
+    }
+
+    /** Whether this node is a search box: hint, text, description or view id says so. */
+    private fun isSearchNode(node: AccessibilityNodeInfo): Boolean =
+        ChatSendField.isSearchNode(
+            node.hintText?.toString(),
+            node.text?.toString(),
+            node.contentDescription?.toString(),
+            node.viewIdResourceName,
+        )
+
+    /** The bottom edge of a node on screen, for preferring the lowest field. */
+    private fun boundsBottom(node: AccessibilityNodeInfo): Int =
+        Rect().also(node::getBoundsInScreen).bottom
+
+    /**
+     * The typed text is in the message field, or the reason it is not:
+     * null when it is there, `typed-in-search` when it landed in a
+     * search box, `could-not-type` otherwise. Re-reads the tree so the
+     * check never runs on the stale node from before typing.
+     */
+    private fun typedIntoMessageField(pkg: String, text: String): ChatSendResult? {
+        val root = windowRoot(pkg)
+            ?: return ChatSendResult(false, "accessibility", false, "could-not-type")
+        val field = findEditable(root)
+        if (field != null && ChatSendField.matchesSentText(field.text?.toString(), text)) return null
+        if (findTextInSearchBox(root, text)) {
+            return ChatSendResult(false, "accessibility", false, "typed-in-search")
+        }
+        return ChatSendResult(false, "accessibility", false, "could-not-type")
+    }
+
+    /** The text sitting in a search box anywhere in the tree. */
+    private fun findTextInSearchBox(node: AccessibilityNodeInfo?, text: String): Boolean {
+        if (node == null) return false
+        if (isEditable(node) && isSearchNode(node) &&
+            ChatSendField.matchesSentText(node.text?.toString(), text)
+        ) return true
+        for (i in 0 until node.childCount) {
+            if (findTextInSearchBox(node.getChild(i), text)) return true
+        }
+        return false
     }
 
     private fun collectEditable(node: AccessibilityNodeInfo, out: MutableList<AccessibilityNodeInfo>) {
