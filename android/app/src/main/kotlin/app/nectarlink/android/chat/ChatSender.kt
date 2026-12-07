@@ -60,10 +60,17 @@ object ChatSender {
         if (recipient.isBlank() || text.isBlank()) {
             return ChatSendResult(false, "unsupported", false, "invalid-arguments")
         }
-        // A service-unavailable outcome is transient (Android drops the
-        // service when the app process restarts) and worth retrying, so
-        // keep it to report instead of a blanket no-transport below.
-        var unavailable: ChatSendResult? = null
+        // Keep the Accessibility route's own outcome: when there is no
+        // Elevated fallback, reporting it beats a blanket no-transport,
+        // which hides whether the box never appeared (no-field), Send
+        // could not be pressed (no-send-button), typing failed
+        // (could-not-type), or the service itself was down
+        // (service-unavailable). 2026-12-08: two retests to Christy both
+        // answered no-transport while the send service was on and the
+        // 25 s field wait had run, so the real reason was invisible.
+        // no-transport is only correct when the Accessibility route was
+        // never attempted at all.
+        var accessibilityOutcome: ChatSendResult? = null
         if (ChatSendAccessibilityService.enabled(context)) {
             val outcome = ChatSendAccessibilityService.send(context, app, recipient, text)
             if (outcome.sent) return outcome
@@ -77,7 +84,7 @@ object ChatSender {
                 outcome.detail == "no-send-button" ||
                 outcome.detail == "could-not-type"
             ) {
-                if (outcome.detail == "service-unavailable") unavailable = outcome
+                accessibilityOutcome = outcome
                 Log.i(TAG, "accessibility sender gave up for $app (${outcome.detail}), trying elevated")
             } else {
                 return outcome
@@ -86,8 +93,19 @@ object ChatSender {
         if (Elevated.hasCapability(NectarlinkServiceContract.CAP_INPUT_INJECTION)) {
             return sendElevated(context, app, pkg, recipient, text)
         }
-        return unavailable ?: ChatSendResult(false, "unsupported", false, "no-transport")
+        return failureWithoutElevated(accessibilityOutcome)
     }
+
+    /**
+     * The result to report when the Accessibility route gave up and
+     * there is no Elevated fallback: the route's own outcome when it
+     * tried and failed, so the real reason stays visible instead of
+     * collapsing to a blanket no-transport. Only when the route was
+     * never attempted (service off) is no-transport correct. Pure, so
+     * it is unit tested on the JVM (`ChatSenderTest`).
+     */
+    internal fun failureWithoutElevated(accessibilityOutcome: ChatSendResult?): ChatSendResult =
+        accessibilityOutcome ?: ChatSendResult(false, "unsupported", false, "no-transport")
 
     /**
      * Elevated input: open the conversation, type the text, tap Send.

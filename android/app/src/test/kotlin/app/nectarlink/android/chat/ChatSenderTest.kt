@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.nectarlink.android.chat
 
+import app.nectarlink.core.ChatSendResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -55,5 +56,56 @@ class ChatSenderTest {
         assertEquals("com.instagram.android", ChatSender.APPS["instagram"])
         assertNull(ChatSender.APPS["signal"])
         assertNull(ChatSender.APPS["sms"])
+    }
+
+    /**
+     * `failureWithoutElevated`: when the Accessibility route tried and
+     * failed and there is no Elevated fallback, the route's own outcome
+     * is reported, not a blanket no-transport. 2026-12-08: two retests
+     * to Christy both answered no-transport while the send service was
+     * on and the 25 s field wait had run, so the real reason (no-field,
+     * most likely) was invisible to everyone debugging it.
+     */
+    private fun failed(detail: String) =
+        ChatSendResult(false, "accessibility", false, detail)
+
+    @Test
+    fun aNoFieldFailureIsReportedAsNoFieldNotNoTransport() {
+        val result = ChatSender.failureWithoutElevated(failed("no-field"))
+        assertEquals(false, result.sent)
+        assertEquals("accessibility", result.transport)
+        assertEquals("no-field", result.detail)
+    }
+
+    @Test
+    fun aNoSendButtonFailureKeepsItsOwnDetail() {
+        assertEquals(
+            "no-send-button",
+            ChatSender.failureWithoutElevated(failed("no-send-button")).detail,
+        )
+    }
+
+    @Test
+    fun aCouldNotTypeFailureKeepsItsOwnDetail() {
+        assertEquals(
+            "could-not-type",
+            ChatSender.failureWithoutElevated(failed("could-not-type")).detail,
+        )
+    }
+
+    @Test
+    fun aServiceUnavailableFailureIsStillPreserved() {
+        assertEquals(
+            "service-unavailable",
+            ChatSender.failureWithoutElevated(failed("service-unavailable")).detail,
+        )
+    }
+
+    @Test
+    fun noTransportOnlyWhenTheRouteWasNeverAttempted() {
+        val result = ChatSender.failureWithoutElevated(null)
+        assertEquals(false, result.sent)
+        assertEquals("unsupported", result.transport)
+        assertEquals("no-transport", result.detail)
     }
 }

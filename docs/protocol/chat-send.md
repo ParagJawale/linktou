@@ -115,4 +115,8 @@ Enter when no Send button is found. When the Accessibility route gives
 up with `no-field`, `no-send-button` or `could-not-type`, the phone
 tries Elevated input into the same open chat before reporting failure;
 `unverified` still returns at once, so a message that did send is never
-typed twice.
+typed twice. When there is no Elevated fallback, the Accessibility
+route's own outcome is reported as-is (2026-12-08): collapsing it to
+`no-transport` hid the real reason on two retests, where the service was
+on and the 25 s field wait had run. `no-transport` now only means the
+Accessibility route was never attempted at all.
