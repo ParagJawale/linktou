@@ -1,5 +1,13 @@
 # The NectarLink mark
 
+## Linktou mark (current)
+
+Two dots, one for the phone and one for the PC, joined by one bold orange arc.
+File: `linktou-icon.svg`, cream `#FAF8F3`, ink `#1F1E1B`, orange `#E65C00`.
+Tagline: Link to you. The old NectarLink mark below is kept for upstream reference only, and must not be used for Linktou builds.
+
+# The NectarLink mark (upstream, kept for reference)
+
 The Waggle Dance: two loops, the phone and the PC, around a drop of nectar,
 tilted like the run of a honeybee's waggle dance, which is how bees tell each
 other where to find nectar.

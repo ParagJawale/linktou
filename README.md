@@ -1,44 +1,55 @@
 <div align="center">
 
-<img src="assets/brand/icon.svg" alt="" width="96" height="96">
+<img src="assets/brand/linktou-icon.svg" alt="Linktou logo: two dots joined by an orange arc" width="96" height="96">
 
-# NectarLink
+# Linktou
 
-**Your Android phone and your PC, working as one.**
+**Link to you.**
+
+Your Android phone and your PC, working as one.
 
 Notifications, messages, calls, clipboard, files, photos, screen mirroring and
 phone apps in windows, between Android and Windows 10 (2004+), Windows 11, Linux or a Mac (preview). Free and open source.
-Local-first, end-to-end encrypted, no account and no cloud.
+Local-first, end-to-end encrypted, no account and no cloud. Not an enterprise product.
 
-Hi, I'm Bee, and yes, a bee built an app called NectarLink. I build cool stuff
-in the open on [𝕏 @thtbee_](https://x.com/thtbee_), so come see what's next.
-Feedback, bugs or ideas? DM me directly, or come hang out in the
-[Hive on Discord](https://discord.gg/AA2Dp8PYqf).
-
-[![Latest release](https://img.shields.io/github/v/release/thtbee/nectarlink?label=download)](https://github.com/thtbee/nectarlink/releases/latest)
-[![CI](https://github.com/thtbee/nectarlink/actions/workflows/ci.yml/badge.svg)](https://github.com/thtbee/nectarlink/actions/workflows/ci.yml)
+[![CI](https://github.com/ParagJawale/linktou/actions/workflows/ci.yml/badge.svg)](https://github.com/ParagJawale/linktou/actions/workflows/ci.yml)
 [![Apps: GPL-3.0-or-later](https://img.shields.io/badge/apps-GPL--3.0--or--later-blue)](LICENSE)
 [![Core: MPL-2.0](https://img.shields.io/badge/core-MPL--2.0-blue)](LICENSE)
-[![Discord](https://img.shields.io/badge/Discord-the%20Hive-5865F2?logo=discord&logoColor=white)](https://discord.gg/AA2Dp8PYqf)
-
-<a href="https://buymeacoffee.com/thtbee_"><img src="https://img.buymeacoffee.com/button-api/?text=Buy%20me%20some%20honey&emoji=%F0%9F%8D%AF&slug=thtbee_&button_colour=FFDD00&font_colour=000000&font_family=Cookie&outline_colour=000000&coffee_colour=ffffff&v=2" alt="Buy me some honey" height="40"></a>
 
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/desktop-glass-home.png" alt="NectarLink for Windows: Home with the phone's notifications and music playing, Glass theme" width="880">
+  <img src="docs/screenshots/desktop-glass-home.png" alt="Linktou for Windows: Home with the phone's notifications and music playing, Glass theme" width="880">
 </p>
 
-## Why NectarLink
+## Brand
 
-NectarLink came out of my own frustration. I kept juggling Phone Link for
+- **Name:** Linktou
+- **Tagline:** Link to you.
+- **Logo:** two dots, one for the phone and one for the PC, joined by one bold orange arc. No literal phone or monitor in the mark.
+- **Palette:** cream paper `#FAF8F3`, warm ink `#1F1E1B`, burnt orange `#E65C00` for primary actions only, deep teal `#125E63` for links and data only.
+- **Style:** warm and minimalist. Hairline separation instead of heavy shadows, 20px card radius, pill buttons, generous padding, one orange button per screen.
+
+Linktou is a fork of [NectarLink](https://github.com/thtbee/nectarlink) by Bee (@thtbee_), renamed and rebranded because upstream's trademark policy asks forks to use their own name and logo. The code keeps its upstream licenses: apps GPL-3.0-or-later, core libraries MPL-2.0. See [TRADEMARKS.md](TRADEMARKS.md) for the upstream policy.
+
+## Why Linktou
+
+Linktou came out of the same frustration as NectarLink. Juggling Phone Link for
 notifications and messages, KDE Connect for the clipboard and LocalSend for
-files, and always wanted one app that did all of it. So I made one.
+files, and always wanting one app that did all of it. Linktou keeps all of that,
+plus the additions below.
 
-It covers what those three did for me, with one app on each side, plus a lot
-of new features I wanted that I think you'll enjoy having too.
+## What Linktou adds
+
+- **Trusted auto-allow for Coco:** a per-agent trusted flag, so Coco, the user's own AI agent on their own PC, can run sensitive actions without a popup missed in the background. Off by default, audit-logged.
+- **Generic direct send (`chat.send`):** send a chat message to WhatsApp, Telegram, Instagram or SMS from the PC, with notification-reply, Accessibility and Elevated paths, and a return to the previous app after sending.
+- **PC control (`pc.launch_app`, `pc.run_command`):** launch allowlisted apps and run allowlisted commands on the PC from the phone, with a 60s timeout and a 32 KiB output cap.
+- **Phone as speaker, fixed:** playing PC sound on the phone no longer plays on the laptop too, and muting the laptop no longer mutes the phone.
+- **Payment auto-off:** Linktou's Accessibility service turns off when a payment app (GPay, CRED) opens, because banking apps block payments while any screen-reading Accessibility service is on, then it can be re-enabled.
 
 ## Download
+
+There is no Linktou release yet. Until the first release, build from source below, or use the Windows desktop build produced by GitHub Actions. The download links below are still the upstream NectarLink v0.1.6 builds, kept here until Linktou ships its own.
 
 | | Download | Needs |
 |---|---|---|
@@ -53,7 +64,7 @@ against its SHA-256 sums.
 
 ### On Linux
 
-One command installs NectarLink with everything it needs, and shows each
+One command installs the upstream app with everything it needs, and shows each
 step as it goes:
 
 ```bash
@@ -82,9 +93,9 @@ for the details.
 
 ## Get started
 
-1. Install NectarLink on your PC and on your phone.
+1. Install Linktou on your PC and on your phone.
 2. On the PC, the setup walkthrough shows a QR code. Scan it with the phone
-   (from the NectarLink app or any camera app), or pick the PC from the phone's
+   (from the Linktou app or any camera app), or pick the PC from the phone's
    list of nearby devices and compare a 6-digit code. A USB cable works too, with Android's `adb` running on the PC.
 3. Allow what you want to share. Every feature has its own switch per device,
    and the sensitive ones are off until you turn them on.
@@ -330,15 +341,15 @@ Run the exports in the same Terminal tab as the build: a new tab forgets them, a
 ```sh
 export PATH="$HOME/Qt/6.12.1/macos/bin:$PATH"
 export QT_ROOT_DIR="$HOME/Qt/6.12.1/macos"
-git clone https://github.com/thtbee/nectarlink.git
-cd nectarlink
+git clone https://github.com/ParagJawale/linktou.git
+cd linktou
 cargo run -p nectarlink-desktop                # run it
 ./desktop/packaging/macos/build-dmg.sh         # dist/Nectarlink-<version>-macos-<arch>.dmg
 ```
 
 ### With Nix
 
-Run or develop NectarLink using Nix flakes:
+Run or develop Linktou using Nix flakes:
 
 ```sh
 nix run                           # run desktop app
@@ -357,9 +368,8 @@ nix develop                       # enter development environment
 ## Questions and ideas
 
 Ask questions, share ideas and show your setup in
-[Discussions](https://github.com/thtbee/nectarlink/discussions). Issues are for
-bugs and agreed feature work. For quick help and chat, there's the
-[Hive on Discord](https://discord.gg/AA2Dp8PYqf).
+[Discussions](https://github.com/ParagJawale/linktou/discussions). Issues are for
+bugs and agreed feature work.
 
 ## Contributing
 
@@ -368,7 +378,7 @@ for anything larger than a small fix, open an issue to agree on the approach.
 Contributions are accepted under the [Developer Certificate of Origin](DCO.txt),
 and everyone is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-To translate NectarLink into your language, see
+To translate Linktou into your language, see
 [docs/translating.md](docs/translating.md).
 
 To report a security issue, follow [SECURITY.md](SECURITY.md). Please don't
@@ -381,5 +391,5 @@ open a public issue.
 - Core libraries: [MPL-2.0](LICENSES/MPL-2.0.txt)
 - Protocol specification and documentation: [CC BY 4.0](LICENSES/CC-BY-4.0.txt)
 
-See [LICENSE](LICENSE) for which license applies where. The NectarLink name and
+See [LICENSE](LICENSE) for which license applies where. The Linktou name and
 logo are covered by the [trademark policy](TRADEMARKS.md).
