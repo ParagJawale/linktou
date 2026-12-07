@@ -587,6 +587,9 @@ class InputService : AccessibilityService() {
             return service.rootInActiveWindow?.let { findTextIn(it, text) } == true
         }
 
+        /** Whether a text field has focus now, for waiting on a chat box to open. */
+        fun hasFocusedField(): Boolean = instance?.focused() != null
+
         private fun findTextIn(node: AccessibilityNodeInfo, text: String): Boolean {
             if (node.text?.toString() == text) return true
             for (i in 0 until node.childCount) {

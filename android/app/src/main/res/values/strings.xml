@@ -1558,7 +1558,7 @@
 
     <!-- Pause for banking apps -->
     <string name="banking_title">Pause for banking apps</string>
-    <string name="banking_text">Some banking apps won\'t open while Developer options, debugging or an accessibility service is on. Choose them here: NectarLink turns those off while they\'re open and back on when you leave.</string>
+    <string name="banking_text">Some banking and payment apps won\'t open while Developer options, debugging or an accessibility service is on. Choose them here: NectarLink turns those off while they\'re open and back on when you leave.</string>
     <plurals name="banking_chosen">
         <item quantity="one">%1$d app chosen</item>
         <item quantity="other">%1$d apps chosen</item>
@@ -1580,6 +1580,8 @@
     <string name="banking_paused_title">Paused for a banking app</string>
     <string name="banking_paused_text">Developer options, debugging and NectarLink\'s accessibility service are off until you leave it.</string>
     <string name="banking_turn_back_on">Turn back on</string>
+    <string name="banking_add_payment_apps">Google Pay, CRED and other payment apps on this phone can also break while an accessibility service is on. Add them to the pause list?</string>
+    <string name="banking_add_payment_apps_button">Add payment apps</string>
     <string name="banking_assist_offer_title">Keep Assist off until a PC needs it?</string>
     <string name="banking_assist_offer_text">With Assist only while a PC uses the phone, NectarLink\'s accessibility helper is only on while your PC controls this phone. Some banking apps need it off to open.</string>
     <string name="action_done">Done</string>

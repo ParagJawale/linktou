@@ -35,6 +35,9 @@ import java.net.URLEncoder
 object ChatSender {
     private const val TAG = "ChatSender"
 
+    /** How long Elevated waits for the chat's box to take focus. */
+    private const val FOCUSED_WAIT_MS = 8_000L
+
     /** The apps `chat.send` knows, with their Android packages. */
     val APPS: Map<String, String> = mapOf(
         "whatsapp" to "com.whatsapp",
@@ -57,21 +60,32 @@ object ChatSender {
         if (recipient.isBlank() || text.isBlank()) {
             return ChatSendResult(false, "unsupported", false, "invalid-arguments")
         }
+        // A service-unavailable outcome is transient (Android drops the
+        // service when the app process restarts) and worth retrying, so
+        // keep it to report instead of a blanket no-transport below.
         var unavailable: ChatSendResult? = null
         if (ChatSendAccessibilityService.enabled(context)) {
             val outcome = ChatSendAccessibilityService.send(context, app, recipient, text)
-            if (outcome.sent || outcome.detail != "service-unavailable") return outcome
-            unavailable = outcome
-            Log.i(TAG, "accessibility sender unavailable for $app, trying elevated")
+            if (outcome.sent) return outcome
+            // The box never appeared, or Send could not be pressed: the
+            // Accessibility route is out of ideas, but Elevated input may
+            // still type into the same open chat, so try it before giving
+            // up. A failure to open the conversation at all is the same on
+            // both routes, so that one still returns here.
+            if (outcome.detail == "service-unavailable" ||
+                outcome.detail == "no-field" ||
+                outcome.detail == "no-send-button" ||
+                outcome.detail == "could-not-type"
+            ) {
+                if (outcome.detail == "service-unavailable") unavailable = outcome
+                Log.i(TAG, "accessibility sender gave up for $app (${outcome.detail}), trying elevated")
+            } else {
+                return outcome
+            }
         }
         if (Elevated.hasCapability(NectarlinkServiceContract.CAP_INPUT_INJECTION)) {
             return sendElevated(context, app, pkg, recipient, text)
         }
-        // The sender is switched on but has not reconnected yet: Android drops an
-        // accessibility service when its app's process restarts (an update, a
-        // crash, `am instrument`) and leaves it marked crashed until something
-        // rebinds it. That is temporary and worth retrying, so report it as such
-        // instead of claiming this device cannot send messages at all.
         return unavailable ?: ChatSendResult(false, "unsupported", false, "no-transport")
     }
 
@@ -90,12 +104,15 @@ object ChatSender {
         if (!openConversation(context, app, pkg, recipient)) {
             return ChatSendResult(false, "elevated", false, "could-not-open-conversation")
         }
-        Thread.sleep(1500)
-        // Focus the message box first: input injection only types into
-        // whatever has focus, and a cold-opened chat may have none.
+        // Wait for the chat's message box to take focus instead of a fixed
+        // sleep: a fresh chat open is slow, and a cold-opened chat may have
+        // no focus at all until it is tapped. One tap, then wait.
         Elevated.handle(MirrorInputEvent.Touch(TouchPhase.DOWN, 0.4f, 0.92f))
         Elevated.handle(MirrorInputEvent.Touch(TouchPhase.UP, 0.4f, 0.92f))
-        Thread.sleep(300)
+        val focusedDeadline = System.currentTimeMillis() + FOCUSED_WAIT_MS
+        while (System.currentTimeMillis() < focusedDeadline && !InputService.hasFocusedField()) {
+            Thread.sleep(300)
+        }
         if (!Elevated.handle(MirrorInputEvent.Text(text))) {
             return ChatSendResult(false, "elevated", false, "could-not-type")
         }

@@ -76,6 +76,10 @@ internal fun BankingPauseAccess(hideElevated: Boolean = false) {
     var picking by remember { mutableStateOf(false) }
     val paused by BankingPause.paused.collectAsStateWithLifecycle()
     val shortfall by BankingPause.shortfall.collectAsStateWithLifecycle()
+    // Payment apps on this phone that are not on the pause list yet.
+    val suggestedPayments by produceState<Set<String>>(initialValue = emptySet(), chosen) {
+        value = BankingPause.suggestedInstalledPaymentApps(context)
+    }
     val assistOnDemandEnabled by AssistOnDemand.enabled.collectAsStateWithLifecycle()
     val assistOfferPending by AssistOnDemand.bankingOfferPending.collectAsStateWithLifecycle()
 
@@ -158,6 +162,21 @@ internal fun BankingPauseAccess(hideElevated: Boolean = false) {
                     onTurnOn = { AssistOnDemand.acceptBankingOffer(context) },
                     onNotNow = { AssistOnDemand.dismissBankingOffer(context) },
                 )
+            }
+            // One tap adds GPay, CRED and any other installed payment app.
+            if (suggestedPayments.isNotEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Note(
+                        stringResource(R.string.banking_add_payment_apps),
+                        Modifier.weight(1f).padding(end = 12.dp),
+                    )
+                    TextButton(onClick = {
+                        BankingPause.addInstalledPaymentApps(context)
+                        chosen = BankingPause.apps(context)
+                    }) {
+                        Text(stringResource(R.string.banking_add_payment_apps_button))
+                    }
+                }
             }
             val canPin = remember { OpenWithPauseActivity.canPin(context) }
             // The shortcut is what works for apps that check as they start, so it comes first.

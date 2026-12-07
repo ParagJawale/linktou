@@ -91,12 +91,28 @@ denials pause the client, as for every other sensitive action.
 
 ## 6. Known limits
 
-- Verification matches the message text exactly in the thread. A
-  message the app reformats (or truncates in its bubble) reports
-  `unverified` even if it did send; the user sees the message in the
-  app either way.
+- Verification matches the message text in the thread by exact, containing
+  or 20-character prefix match (2026-12-07). A message the app reformats
+  in its bubble no longer reports `unverified` for that alone, but a
+  message split across several bubble nodes still can; the user sees the
+  message in the app either way.
 - The Elevated tap coordinates are a best-effort guess when the mirror
   service isn't running to find the Send button.
 - Instagram DMs are the most fragile of the three: its notification
   replies are unreliable and its UI changes often, so it needs its own
   testing pass on every app update.
+
+## 7. Field finding (2026-12-07)
+
+A fresh `wa.me` open shows the chat but the message box may not be
+editable until it is tapped: five `chat.send` tries to one contact all
+returned `no-field` while another contact's older thread sent on the
+second try. The Accessibility sender now waits up to 25 s over three
+attempts, taps the message area to focus the box between attempts,
+prefers a focused box, then one whose hint says it is the message box,
+and falls back to the mirror service's Send press and the keyboard's
+Enter when no Send button is found. When the Accessibility route gives
+up with `no-field`, `no-send-button` or `could-not-type`, the phone
+tries Elevated input into the same open chat before reporting failure;
+`unverified` still returns at once, so a message that did send is never
+typed twice.

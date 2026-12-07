@@ -22,6 +22,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.edit
 import app.nectarlink.android.R
+import app.nectarlink.android.chat.ChatSendAccessibilityService
 import app.nectarlink.android.elevated.Elevated
 import app.nectarlink.android.mirror.InputService
 import kotlinx.coroutines.channels.Channel
@@ -51,6 +52,29 @@ object BankingPause {
     private const val WAS_USB_DEBUGGING = "was_usb_debugging"
     private const val WAS_WIRELESS_DEBUGGING = "was_wireless_debugging"
     private const val WAS_ACCESSIBILITY = "was_accessibility"
+    /** The chat-send accessibility service, paused separately from Assist (2026-12-07). */
+    private const val WAS_CHAT_SEND_ACCESSIBILITY = "was_chat_send_accessibility"
+
+    /** Payment apps that break while any accessibility service is on, by package. */
+    val DEFAULT_PAYMENT_APPS: Set<String> = setOf(
+        "com.google.android.apps.nbu.paisa.user", // Google Pay
+        "com.dreamplug.androidapp", // CRED
+        "com.phonepe.app", // PhonePe
+        "com.paytm.app", // Paytm
+        "in.org.npci.upiapp", // BHIM
+    )
+
+    /**
+     * The chosen list with every installed payment app from
+     * [DEFAULT_PAYMENT_APPS] added. Pure, so it can be tested; the
+     * settings screen offers it as one tap instead of picking each app.
+     */
+    fun mergePaymentApps(chosen: Set<String>, installed: Set<String>): Set<String> =
+        chosen + (installed intersect DEFAULT_PAYMENT_APPS)
+
+    /** Installed payment apps not chosen yet, for the settings screen to offer. */
+    fun suggestedPaymentApps(chosen: Set<String>, installed: Set<String>): Set<String> =
+        (installed intersect DEFAULT_PAYMENT_APPS) - chosen
 
     private const val DEVELOPER = Settings.Global.DEVELOPMENT_SETTINGS_ENABLED
     private const val USB_DEBUGGING = Settings.Global.ADB_ENABLED
@@ -211,11 +235,15 @@ object BankingPause {
         app.nectarlink.android.mirror.SoftKeyboardHider.onReset()
         val resolver = context.contentResolver
         // Debugging and Developer options first, accessibility last.
+        // Both accessibility services go off: banking apps refuse to run
+        // while *any* of them is on, and the chat-send sender is one too
+        // (GPay and CRED failed with only it on, 2026-12-06).
         val settings: List<Triple<String, () -> Boolean, () -> Boolean>> = listOf(
             Triple(WAS_WIRELESS_DEBUGGING, { global(context, WIRELESS_DEBUGGING) }, { Settings.Global.putInt(resolver, WIRELESS_DEBUGGING, 0) }),
             Triple(WAS_USB_DEBUGGING, { global(context, USB_DEBUGGING) }, { Settings.Global.putInt(resolver, USB_DEBUGGING, 0) }),
             Triple(WAS_DEVELOPER, { global(context, DEVELOPER) }, { Settings.Global.putInt(resolver, DEVELOPER, 0) }),
-            Triple(WAS_ACCESSIBILITY, { isAccessibilityEnabled(context) }, { setAccessibility(context, false) }),
+            Triple(WAS_ACCESSIBILITY, { isAccessibilityEnabled(context, inputServiceComponent(context)) }, { setAccessibilityComponent(context, inputServiceComponent(context), false) }),
+            Triple(WAS_CHAT_SEND_ACCESSIBILITY, { isAccessibilityEnabled(context, chatSendComponent(context)) }, { setAccessibilityComponent(context, chatSendComponent(context), false) }),
         )
         val wasOn = settings.associate { (key, isOn, _) -> key to runCatching { isOn() }.getOrDefault(false) }
         // Saved before anything changes, so a crash halfway still restores.
@@ -272,7 +300,8 @@ object BankingPause {
             WAS_DEVELOPER to { Settings.Global.putInt(resolver, DEVELOPER, 1) },
             WAS_USB_DEBUGGING to { Settings.Global.putInt(resolver, USB_DEBUGGING, 1) },
             WAS_WIRELESS_DEBUGGING to { Settings.Global.putInt(resolver, WIRELESS_DEBUGGING, 1) },
-            WAS_ACCESSIBILITY to { setAccessibility(context, true) },
+            WAS_ACCESSIBILITY to { setAccessibilityComponent(context, inputServiceComponent(context), true) },
+            WAS_CHAT_SEND_ACCESSIBILITY to { setAccessibilityComponent(context, chatSendComponent(context), true) },
         )
         val notBack = PauseOutcome.notRestored(
             restores.keys.toList(),
@@ -305,26 +334,52 @@ object BankingPause {
     private fun global(context: Context, name: String): Boolean =
         runCatching { Settings.Global.getInt(context.contentResolver, name, 0) == 1 }.getOrDefault(false)
 
-    private fun accessibilityComponent(context: Context): String =
+    private fun inputServiceComponent(context: Context): String =
         ComponentName(context, InputService::class.java).flattenToString()
 
-    private fun isAccessibilityEnabled(context: Context): Boolean {
+    private fun chatSendComponent(context: Context): String =
+        ComponentName(context, ChatSendAccessibilityService::class.java).flattenToString()
+
+    private fun isAccessibilityEnabled(context: Context, component: String): Boolean {
         val enabled = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
-        return AccessibilityServices.contains(enabled, accessibilityComponent(context))
+        return AccessibilityServices.contains(enabled, component)
     }
 
-    /** Whether Android took the change. */
-    private fun setAccessibility(context: Context, on: Boolean): Boolean {
+    /** Whether Android took the change, for one accessibility service. */
+    private fun setAccessibilityComponent(context: Context, component: String, on: Boolean): Boolean {
         val resolver = context.contentResolver
-        val ours = accessibilityComponent(context)
         val others = AccessibilityServices.without(
             Settings.Secure.getString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES),
-            ours,
+            component,
         )
-        val services = if (on) others + ours else others
+        val services = if (on) others + component else others
         val listed = Settings.Secure.putString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, AccessibilityServices.join(services))
         val enabled = Settings.Secure.putInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, if (services.isEmpty()) 0 else 1)
         return listed && enabled
+    }
+
+    /**
+     * Adds every installed payment app to the chosen pause list, and
+     * returns what was added. One tap in Settings, instead of picking
+     * GPay, CRED and the rest one by one.
+     */
+    @Suppress("DEPRECATION")
+    fun addInstalledPaymentApps(context: Context): Set<String> {
+        val installed = runCatching {
+            context.packageManager.getInstalledApplications(0).map { it.packageName }.toSet()
+        }.getOrDefault(emptySet())
+        val added = suggestedPaymentApps(apps(context), installed)
+        if (added.isNotEmpty()) setApps(context, apps(context) + added)
+        return added
+    }
+
+    /** Installed payment apps not chosen yet, for the settings screen to offer. */
+    @Suppress("DEPRECATION")
+    fun suggestedInstalledPaymentApps(context: Context): Set<String> {
+        val installed = runCatching {
+            context.packageManager.getInstalledApplications(0).map { it.packageName }.toSet()
+        }.getOrDefault(emptySet())
+        return suggestedPaymentApps(apps(context), installed)
     }
 
     // ---- The app in front ----

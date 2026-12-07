@@ -2,14 +2,18 @@
 package app.nectarlink.android.chat
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Path
+import android.graphics.Rect
 import android.os.Bundle
 import android.provider.Settings
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import app.nectarlink.android.mirror.InputService
 import app.nectarlink.android.mirror.SendButton
 import app.nectarlink.core.ChatSendResult
 import java.util.concurrent.TimeUnit
@@ -27,6 +31,17 @@ import kotlin.concurrent.withLock
  * text, tap Send, read the thread back to verify. No free-form screen
  * control, no gestures outside the conversation, and nothing it does
  * logs the recipient or the text.
+ *
+ * Field finding (2026-12-07): a fresh `wa.me` open shows the chat but
+ * the message box may not be editable until it is tapped, and the old
+ * sender gave up after one 10 s wait with `no-field`. It now waits up
+ * to 25 s over three attempts, taps the message area to focus the box
+ * between attempts, prefers a focused box, then one whose hint says it
+ * is the message box, and falls back to the mirror service's Send
+ * press and the keyboard's Enter when no Send button is found.
+ * Verification matches a message bubble by exact, containing or
+ * 20-character prefix match, so a message that did arrive is not
+ * reported `unverified` for a reformatted bubble.
  */
 class ChatSendAccessibilityService : AccessibilityService() {
 
@@ -81,10 +96,18 @@ class ChatSendAccessibilityService : AccessibilityService() {
             return service.sendNow(context, app, recipient, text)
         }
 
-        /** How long to wait for the app to open, and for the send to show. */
-        private const val OPEN_TIMEOUT_MS = 10_000L
-        private const val VERIFY_TIMEOUT_MS = 5_000L
+        /**
+         * How long to wait for the app to open and the box to appear, and
+         * for the send to show. A fresh chat open is slow: the app, the
+         * thread and the keyboard all load before the box is editable.
+         */
+        private const val OPEN_TIMEOUT_MS = 25_000L
+        private const val VERIFY_TIMEOUT_MS = 10_000L
         private const val POLL_MS = 300L
+
+        /** Field-finding attempts before giving up with `no-field`. */
+        private const val FIELD_ATTEMPTS = 3
+        private const val TAP_MS = 40L
     }
 
     private fun sendNow(context: Context, app: String, recipient: String, text: String): ChatSendResult {
@@ -92,13 +115,21 @@ class ChatSendAccessibilityService : AccessibilityService() {
         if (!ChatSender.openConversation(context, app, pkg, recipient)) {
             return ChatSendResult(false, "accessibility", false, "could-not-open-conversation")
         }
-        val field = waitForField(pkg, OPEN_TIMEOUT_MS)
-            ?: return ChatSendResult(false, "accessibility", false, "no-field")
-        if (!setText(field, text)) {
+        // The box may only become editable after a tap: try, tap the
+        // message area to focus it, and try again, instead of one wait.
+        var field: AccessibilityNodeInfo? = null
+        for (attempt in 0 until FIELD_ATTEMPTS) {
+            field = waitForField(pkg, OPEN_TIMEOUT_MS / FIELD_ATTEMPTS)
+            if (field != null) break
+            if (attempt + 1 < FIELD_ATTEMPTS) tapMessageArea(pkg)
+        }
+        val box = field ?: return ChatSendResult(false, "accessibility", false, "no-field")
+        if (!setText(box, text)) {
             return ChatSendResult(false, "accessibility", false, "could-not-type")
         }
-        val root = rootInActiveWindow
-        if (!SendButton.press(field, root)) {
+        // The keyboard opening changes the window: re-read the root before
+        // looking for Send, or the press runs on a stale tree.
+        if (!pressSend(box)) {
             return ChatSendResult(false, "accessibility", false, "no-send-button")
         }
         Log.i(TAG, "send pressed for $app")
@@ -108,12 +139,21 @@ class ChatSendAccessibilityService : AccessibilityService() {
         return ChatSendResult(false, "accessibility", false, "unverified")
     }
 
+    /** Send by the box: its Send button, the mirror service's press, then the keyboard's Enter. */
+    private fun pressSend(field: AccessibilityNodeInfo): Boolean {
+        val root = rootInActiveWindow
+        if (SendButton.press(field, root)) return true
+        if (InputService.pressSend()) return true
+        return field.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+    }
+
     /** The message box in [pkg]'s window, waiting up to [timeoutMs]. */
     private fun waitForField(pkg: String, timeoutMs: Long): AccessibilityNodeInfo? {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
-            val root = rootInActiveWindow
-            if (root != null && root.packageName?.toString() == pkg) {
+            val root = windowRoot(pkg)
+            if (root != null) {
+                findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { isEditable(it) }?.let { return it }
                 findEditable(root)?.let { return it }
             }
             lock.withLock { changed.await(POLL_MS, TimeUnit.MILLISECONDS) }
@@ -121,15 +161,49 @@ class ChatSendAccessibilityService : AccessibilityService() {
         return null
     }
 
+    /**
+     * [pkg]'s window: the active one when it is the app's, else any window
+     * the service can see for that package. A `wa.me` open can leave a
+     * chooser or the chat list in front first, so the active window alone
+     * is not the chat yet.
+     */
+    private fun windowRoot(pkg: String): AccessibilityNodeInfo? {
+        rootInActiveWindow?.takeIf { it.packageName?.toString() == pkg }?.let { return it }
+        for (window in windows.orEmpty()) {
+            window.root?.takeIf { it.packageName?.toString() == pkg }?.let { return it }
+        }
+        return null
+    }
+
+    /**
+     * One tap where the message box sits, to focus it: centre across, near
+     * the bottom of the chat window. Only ever inside the chat app's window.
+     */
+    private fun tapMessageArea(pkg: String) {
+        val root = windowRoot(pkg) ?: return
+        val bounds = Rect().also(root::getBoundsInScreen)
+        if (bounds.width() <= 0 || bounds.height() <= 0) return
+        val x = bounds.left + bounds.width() / 2f
+        val y = bounds.top + bounds.height() * 0.88f
+        val path = Path().apply { moveTo(x, y) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, TAP_MS))
+            .build()
+        dispatchGesture(gesture, null, null)
+        lock.withLock { changed.await(800, TimeUnit.MILLISECONDS) }
+    }
+
     /** The sent message shows in the thread and the box is empty again. */
     private fun verify(pkg: String, text: String, timeoutMs: Long): Boolean {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
-            val root = rootInActiveWindow
-            if (root != null && root.packageName?.toString() == pkg) {
+            val root = windowRoot(pkg)
+            if (root != null) {
                 val field = findEditable(root)
-                val boxEmpty = field?.text.isNullOrEmpty()
-                if (boxEmpty && findText(root, text)) return true
+                val boxEmpty = field?.let {
+                    ChatSendField.boxIsEmpty(it.text?.toString(), it.isShowingHintText)
+                } ?: true
+                if (boxEmpty && findSentText(root, text)) return true
             }
             lock.withLock { changed.await(POLL_MS, TimeUnit.MILLISECONDS) }
         }
@@ -145,26 +219,34 @@ class ChatSendAccessibilityService : AccessibilityService() {
         )
 
     private fun isEditable(node: AccessibilityNodeInfo): Boolean =
-        node.isEditable ||
-            node.className == "android.widget.EditText" ||
-            node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT }
+        ChatSendField.isEditableNode(
+            node.isEditable,
+            node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT },
+            node.className?.toString(),
+        )
 
+    /** The message box: a hinted box first, then any editable node. */
     private fun findEditable(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
         if (node == null) return null
-        if (isEditable(node)) return node
-        for (i in 0 until node.childCount) {
-            findEditable(node.getChild(i))?.let { return it }
-        }
-        return null
+        val editables = ArrayList<AccessibilityNodeInfo>()
+        collectEditable(node, editables)
+        return editables.firstOrNull { ChatSendField.isMessageHint(it.hintText?.toString()) }
+            ?: editables.firstOrNull()
     }
 
-    private fun findText(node: AccessibilityNodeInfo?, text: String): Boolean {
-        if (node == null) return false
-        // The box itself holds the text until it sends; only a message in
-        // the thread counts, so skip editable nodes.
-        if (!isEditable(node) && node.text?.toString() == text) return true
+    private fun collectEditable(node: AccessibilityNodeInfo, out: MutableList<AccessibilityNodeInfo>) {
+        if (isEditable(node)) out += node
         for (i in 0 until node.childCount) {
-            if (findText(node.getChild(i), text)) return true
+            node.getChild(i)?.let { collectEditable(it, out) }
+        }
+    }
+
+    /** A sent message in the thread: a non-editable node showing the text. */
+    private fun findSentText(node: AccessibilityNodeInfo?, text: String): Boolean {
+        if (node == null) return false
+        if (!isEditable(node) && ChatSendField.matchesSentText(node.text?.toString(), text)) return true
+        for (i in 0 until node.childCount) {
+            if (findSentText(node.getChild(i), text)) return true
         }
         return false
     }
