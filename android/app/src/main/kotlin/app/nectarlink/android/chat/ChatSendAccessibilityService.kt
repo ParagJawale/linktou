@@ -83,6 +83,10 @@ class ChatSendAccessibilityService : AccessibilityService() {
             return enabled.split(':').any { ComponentName.unflattenFromString(it) == me }
         }
 
+        /** The package in the active window right now, for returning to it after a send. Null when the service is not running. */
+        fun foregroundPackage(): String? =
+            runCatching { instance?.rootInActiveWindow?.packageName?.toString() }.getOrNull()
+
         /** Android's accessibility settings, where the user turns it on. */
         fun settingsIntent(): Intent =
             Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

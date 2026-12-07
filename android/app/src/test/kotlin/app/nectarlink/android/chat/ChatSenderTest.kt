@@ -108,4 +108,30 @@ class ChatSenderTest {
         assertEquals("unsupported", result.transport)
         assertEquals("no-transport", result.detail)
     }
+
+    /**
+     * `resolveReturnTarget`: after a send, the user goes back to the app
+     * they had in front before the chat opened (2026-12-08: the Apurva
+     * send arrived but left WhatsApp open on top of what Pollar was
+     * doing). Null when there was no previous app, and when they were
+     * already in the chat app, where returning would push them out of it.
+     */
+    @Test
+    fun returnTargetIsThePreviousAppWhenItDiffersFromTheChatApp() {
+        assertEquals(
+            "com.example.mail",
+            ChatSender.resolveReturnTarget("com.example.mail", "com.whatsapp"),
+        )
+    }
+
+    @Test
+    fun returnTargetIsNullWhenTheUserWasAlreadyInTheChatApp() {
+        assertNull(ChatSender.resolveReturnTarget("com.whatsapp", "com.whatsapp"))
+    }
+
+    @Test
+    fun returnTargetIsNullWhenThereWasNoPreviousApp() {
+        assertNull(ChatSender.resolveReturnTarget(null, "com.whatsapp"))
+        assertNull(ChatSender.resolveReturnTarget("   ", "com.whatsapp"))
+    }
 }

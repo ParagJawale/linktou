@@ -120,3 +120,18 @@ route's own outcome is reported as-is (2026-12-08): collapsing it to
 `no-transport` hid the real reason on two retests, where the service was
 on and the 25 s field wait had run. `no-transport` now only means the
 Accessibility route was never attempted at all.
+
+## 8. Return to previous app (2026-12-08)
+
+A send opens the chat app in front of whatever the user had open, and
+the app stayed there afterwards, interrupting what they were doing.
+Before the chat opens, the phone records the app in front (the
+Accessibility service's active window first, usage stats second for
+Elevated-only sends); after the send's outcome is final, success and
+failure both, that app is brought back to the front with its normal
+launcher intent, which brings an already-running task forward instead
+of starting a new one. Never before the outcome is recorded, so
+verification cannot break, and never a retry or retype. When the user
+was already in the chat app, or there was no previous app, or it cannot
+be resumed, the chat app stays in front. Which app the user was in is
+never logged.

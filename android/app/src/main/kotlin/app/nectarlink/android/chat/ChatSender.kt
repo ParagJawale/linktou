@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.nectarlink.android.chat
 
+import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
+import app.nectarlink.android.banking.BankingPause
 import app.nectarlink.android.elevated.Elevated
 import app.nectarlink.android.mirror.InputService
 import app.nectarlink.core.ChatSendResult
@@ -28,6 +30,10 @@ import java.net.URLEncoder
  *    is reported as not sent, never as a send that may not have happened.
  * 3. Nothing: the caller (the Rust handler) falls back to opening the
  *    app with the message prefilled, and says so honestly.
+ *
+ * After the outcome is final, the app the user had in front before the
+ * send is brought back to the front, so a send does not leave them
+ * sitting in the chat app (2026-12-08).
  *
  * No unofficial client library, no scraping, no bulk mode: one recipient,
  * one message, one audit row. Nothing here logs the recipient or the text.
@@ -54,12 +60,38 @@ object ChatSender {
     /**
      * Sends one message. Called on a blocking thread from the core, so
      * blocking waits are fine; never call it on the main thread.
+     *
+     * Returning to what the user was doing (2026-12-08): a send opens
+     * the chat app in front of whatever the user had open, and the app
+     * stayed there afterwards. Before the chat opens, the app in front
+     * is recorded; after the send's outcome is final (success and
+     * failure both), that app is brought back to the front. Never
+     * before the outcome is recorded, so verification cannot break,
+     * and never a retry or retype. If there was no previous app, or it
+     * cannot be resumed, the chat app stays in front. Nothing here
+     * logs which app the user was in.
      */
     fun send(context: Context, app: String, recipient: String, text: String): ChatSendResult {
         val pkg = APPS[app] ?: return ChatSendResult(false, "unsupported", false, "unknown-app")
         if (recipient.isBlank() || text.isBlank()) {
             return ChatSendResult(false, "unsupported", false, "invalid-arguments")
         }
+        val previousPkg = capturePreviousApp(context, pkg)
+        return try {
+            sendAfterCapture(context, app, pkg, recipient, text)
+        } finally {
+            resolveReturnTarget(previousPkg, pkg)?.let { returnToApp(context, it) }
+        }
+    }
+
+    /** The route attempts, after the previous app was recorded. */
+    private fun sendAfterCapture(
+        context: Context,
+        app: String,
+        pkg: String,
+        recipient: String,
+        text: String,
+    ): ChatSendResult {
         // Keep the Accessibility route's own outcome: when there is no
         // Elevated fallback, reporting it beats a blanket no-transport,
         // which hides whether the box never appeared (no-field), Send
@@ -94,6 +126,61 @@ object ChatSender {
             return sendElevated(context, app, pkg, recipient, text)
         }
         return failureWithoutElevated(accessibilityOutcome)
+    }
+
+    /**
+     * Pure: which package to return to after a send, or null to stay in
+     * the chat app. Null when there was no previous app, and when the
+     * user was already in the chat app (returning would push them out
+     * of it). Pure, so it is unit tested on the JVM (`ChatSenderTest`).
+     */
+    internal fun resolveReturnTarget(previousPkg: String?, chatPkg: String): String? =
+        previousPkg?.takeIf { it.isNotBlank() && it != chatPkg }
+
+    /** How far back the usage-stats fallback looks for the previous app. */
+    private const val USAGE_WINDOW_MS = 120_000L
+
+    /**
+     * The app in front before the send opens the chat, or null. The
+     * Accessibility service's active window first (no extra permission,
+     * exact); usage stats second, for Elevated-only sends when the
+     * service is not running (gated on the usage access the banking
+     * pause already asks for).
+     */
+    private fun capturePreviousApp(context: Context, chatPkg: String): String? {
+        val viaService = runCatching { ChatSendAccessibilityService.foregroundPackage() }.getOrNull()
+        if (!viaService.isNullOrBlank() && viaService != chatPkg) return viaService
+        if (!BankingPause.hasUsageAccess(context)) return null
+        val usage = context.getSystemService(UsageStatsManager::class.java) ?: return null
+        val now = System.currentTimeMillis()
+        val stats = runCatching {
+            usage.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, now - USAGE_WINDOW_MS, now)
+        }.getOrNull().orEmpty()
+        return stats
+            .filter {
+                it.packageName != chatPkg &&
+                    it.packageName != context.packageName &&
+                    it.lastTimeUsed > now - USAGE_WINDOW_MS
+            }
+            .maxByOrNull { it.lastTimeUsed }
+            ?.packageName
+    }
+
+    /**
+     * Brings [pkg] back to the front with its normal launcher intent,
+     * which brings an already-running task forward instead of starting
+     * a new one. A no-op when it has no launcher intent or cannot be
+     * resumed; never kills the chat app or clears recents.
+     */
+    private fun returnToApp(context: Context, pkg: String) {
+        runCatching {
+            val intent = context.packageManager.getLaunchIntentForPackage(pkg) ?: return
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            Log.i(TAG, "returned to the app in front before the send")
+        }.onFailure {
+            Log.w(TAG, "could not return to the app in front before the send", it)
+        }
     }
 
     /**
