@@ -191,7 +191,7 @@ fn run() -> windows::core::Result<()> {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
             w!("Nectarlink.Clipboard"),
-            w!("NectarLink clipboard"),
+            w!("Linktou clipboard"),
             WINDOW_STYLE(0),
             0,
             0,
@@ -1007,7 +1007,7 @@ mod tests {
 
     #[test]
     fn cf_html_and_rtf_round_trip() {
-        let frag = "<p><b>Hello</b> <i>NectarLink</i> 🐝</p>";
+        let frag = "<p><b>Hello</b> <i>Linktou</i> 🐝</p>";
         let encoded = encode_cf_html(frag);
         assert_eq!(decode_cf_html(&encoded).as_deref(), Some(frag));
 

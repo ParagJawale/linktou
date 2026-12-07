@@ -162,8 +162,8 @@ fn reconcile(dir: &Path, desired: &[(DeviceId, String)], exe: &Path) -> io::Resu
                     .any(|(p, _)| p.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase() == lower))
         };
         let candidate = std::iter::once(base.clone())
-            .chain(std::iter::once(format!("{base} (NectarLink)")))
-            .chain((2..).map(|n| format!("{base} (NectarLink {n})")))
+            .chain(std::iter::once(format!("{base} (Linktou)")))
+            .chain((2..).map(|n| format!("{base} (Linktou {n})")))
             .find(|c| !taken(c))
             .unwrap_or(base);
         planned.push((
@@ -171,7 +171,7 @@ fn reconcile(dir: &Path, desired: &[(DeviceId, String)], exe: &Path) -> io::Resu
             Shortcut {
                 target: exe.to_owned(),
                 arguments: format!("{ARG} {id}"),
-                description: tr!("SendTo", "Send to %1 with NectarLink", name),
+                description: tr!("SendTo", "Send to %1 with Linktou", name),
             },
         ));
     }
@@ -259,7 +259,7 @@ fn share(files: Vec<PathBuf>, url: Option<String>, text: Option<String>) {
         let Some((device_id, device_name)) = target else {
             failed(
                 &tr!("SendTo", "No phone paired"),
-                &tr!("SendTo", "Pair your phone in NectarLink to share with it."),
+                &tr!("SendTo", "Pair your phone in Linktou to share with it."),
             );
             return;
         };
@@ -282,7 +282,7 @@ fn share(files: Vec<PathBuf>, url: Option<String>, text: Option<String>) {
                             key: "share-text".into(),
                             title: tr!("SendTo", "Sent to %1", device_name),
                             body: tr!("SendTo", "Copied to your phone's clipboard."),
-                            attribution: "NectarLink".into(),
+                            attribution: "Linktou".into(),
                             icon: None,
                             image: None,
                             actions: Vec::new(),
@@ -406,7 +406,7 @@ fn send(device: String, paths: Vec<PathBuf>) {
             }
             Err(Error::Denied) => failed(
                 &tr!("SendTo", "Couldn't send to %1", name),
-                &tr!("SendTo", "Files are turned off for this device. Turn them on in NectarLink."),
+                &tr!("SendTo", "Files are turned off for this device. Turn them on in Linktou."),
             ),
             Err(e) => failed(&tr!("SendTo", "Couldn't send to %1", name), &describe(&e)),
         }
@@ -419,7 +419,7 @@ fn failed(title: &str, body: &str) {
         key: format!("failed-{title}"),
         title: title.into(),
         body: body.into(),
-        attribution: "NectarLink".into(),
+        attribution: "Linktou".into(),
         icon: None,
         image: None,
         actions: Vec::new(),
@@ -448,7 +448,7 @@ fn track(id: String, device_name: String) {
             key: id,
             title,
             body: tr!("SendTo", "%1 is offline. Will send when it's back.", device_name),
-            attribution: "NectarLink".into(),
+            attribution: "Linktou".into(),
             icon: None,
             image: None,
             actions: vec![(ACTION_CANCEL.into(), tr!("SendTo", "Cancel"))],
@@ -478,7 +478,7 @@ fn update(map: &mut HashMap<String, Tracked>, transfer: &Transfer) {
         key: transfer.id.clone(),
         title,
         body,
-        attribution: "NectarLink".into(),
+        attribution: "Linktou".into(),
         icon: None,
         image: None,
         actions: Vec::new(),
@@ -605,13 +605,10 @@ mod tests {
         let (a, b, c) = (DeviceId([1; 32]), DeviceId([2; 32]), DeviceId([3; 32]));
 
         reconcile(dir.path(), &[(a, "Pixel".into()), (b, "Tab".into()), (c, "Pixel".into())], &exe).unwrap();
-        assert_eq!(
-            names(dir.path()),
-            ["Pixel (NectarLink).lnk", "Pixel.lnk", "Tab (NectarLink).lnk", "Tab.lnk"]
-        );
+        assert_eq!(names(dir.path()), ["Pixel (Linktou).lnk", "Pixel.lnk", "Tab (Linktou).lnk", "Tab.lnk"]);
         assert_eq!(shortcut::arguments(&dir.path().join("Pixel.lnk")).unwrap(), format!("{ARG} {a}"));
         assert_eq!(
-            shortcut::arguments(&dir.path().join("Pixel (NectarLink).lnk")).unwrap(),
+            shortcut::arguments(&dir.path().join("Pixel (Linktou).lnk")).unwrap(),
             format!("{ARG} {c}")
         );
 

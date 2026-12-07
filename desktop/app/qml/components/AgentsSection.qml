@@ -37,9 +37,9 @@ Column {
     property string byHand: ""
     // The agent whose permissions are open.
     property string editing: ""
-    // When the agent being connected last reached NectarLink, as the card opened.
+    // When the agent being connected last reached Linktou, as the card opened.
     property real shownSince: 0
-    // Whether it has reached NectarLink since.
+    // Whether it has reached Linktou since.
     readonly property bool shownConnected: clients.some(c => c.label === shownLabel && c.lastUsed > shownSince)
 
     function accessOf(grants, scope) {
@@ -102,12 +102,12 @@ Column {
             ListRow {
                 width: parent.width
                 iconPath: Icons.terminal
-                title: qsTr("Let AI agents use NectarLink")
+                title: qsTr("Let AI agents use Linktou")
                 description: Preferences.agentAccessEnabled
                     ? qsTr("On. Agents only get the permissions you give each one, and sensitive actions always ask you first, unless you trust that agent below.")
-                    : qsTr("AI assistants on this PC can read and act through NectarLink, with your approval.")
+                    : qsTr("AI assistants on this PC can read and act through Linktou, with your approval.")
                 Toggle {
-                    label: qsTr("Let AI agents use NectarLink")
+                    label: qsTr("Let AI agents use Linktou")
                     checked: Preferences.agentAccessEnabled
                     onToggled: (on) => Preferences.agentAccessEnabled = on
                 }

@@ -112,7 +112,7 @@ fn notice(title: &str, body: &str) {
         key: "notice".into(),
         title: title.into(),
         body: body.into(),
-        attribution: "NectarLink".into(),
+        attribution: "Linktou".into(),
         icon: None,
         image: None,
         actions: Vec::new(),
@@ -203,7 +203,7 @@ fn send(phone: DeviceId, name: String, handoff: HandoffLink) {
                 }
             }
             Err(Error::Unsupported) => {
-                notice(&tr!("Links", "Couldn't send it"), &tr!("Links", "Update NectarLink on %1.", name))
+                notice(&tr!("Links", "Couldn't send it"), &tr!("Links", "Update Linktou on %1.", name))
             }
             Err(e) => notice(&tr!("Links", "Couldn't send it"), &describe(&e)),
         }

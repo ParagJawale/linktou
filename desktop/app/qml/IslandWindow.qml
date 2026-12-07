@@ -784,7 +784,7 @@ Window {
         }
         if (mode === "notification") {
             if (NotificationList.latestApp.length === 0)
-                return qsTr("Click to view in NectarLink")
+                return qsTr("Click to view in Linktou")
             return NotificationList.count > 1
                 ? qsTr("%1 · %n notification(s)", "", NotificationList.count).arg(NotificationList.latestApp)
                 : NotificationList.latestApp
@@ -970,7 +970,7 @@ Window {
             }
 
             // Right-click: a native menu (a QML one would be clipped by this
-            // small window), with Quit NectarLink last (#814).
+            // small window), with Quit Linktou last (#814).
             TapHandler {
                 acceptedButtons: Qt.RightButton
                 gesturePolicy: TapHandler.ReleaseWithinBounds

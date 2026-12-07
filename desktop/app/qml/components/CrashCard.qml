@@ -50,7 +50,7 @@ Rectangle {
             width: parent.width
             role: "title"
             wrapMode: Text.WordWrap
-            text: card.sent ? qsTr("Thanks, the crash report is sent") : qsTr("NectarLink closed unexpectedly")
+            text: card.sent ? qsTr("Thanks, the crash report is sent") : qsTr("Linktou closed unexpectedly")
         }
         Txt {
             width: parent.width
@@ -59,10 +59,10 @@ Rectangle {
             muted: true
             wrapMode: Text.WordWrap
             text: Report.crashFixedIn !== ""
-                ? qsTr("This crash is fixed in NectarLink %1. Update to get the fix.").arg(Report.crashFixedIn)
+                ? qsTr("This crash is fixed in Linktou %1. Update to get the fix.").arg(Report.crashFixedIn)
                 : Report.crashState === "failed"
                 ? qsTr("The crash report couldn't be sent. Use Look first to send it another way.")
-                : qsTr("A crash report helps fix it. It says where in NectarLink it happened and which versions you run, nothing personal.")
+                : qsTr("A crash report helps fix it. It says where in Linktou it happened and which versions you run, nothing personal.")
         }
         Flow {
             width: parent.width

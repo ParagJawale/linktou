@@ -103,7 +103,7 @@ fn decide_delivery_action(
                 tr!("ContinuityCamera", "Scanned document ready on clipboard"),
                 tr!(
                     "ContinuityCamera",
-                    "“%1” is no longer open, so NectarLink didn’t paste automatically. Switch to the window where you want your scanned document from %2 and click Paste into active window, or press Ctrl+V anywhere.",
+                    "“%1” is no longer open, so Linktou didn’t paste automatically. Switch to the window where you want your scanned document from %2 and click Paste into active window, or press Ctrl+V anywhere.",
                     target_name,
                     device_name
                 ),
@@ -113,7 +113,7 @@ fn decide_delivery_action(
                 tr!("ContinuityCamera", "Photo ready on clipboard"),
                 tr!(
                     "ContinuityCamera",
-                    "“%1” is no longer open, so NectarLink didn’t paste automatically. Switch to the window where you want your photo from %2 and click Paste into active window, or press Ctrl+V anywhere.",
+                    "“%1” is no longer open, so Linktou didn’t paste automatically. Switch to the window where you want your photo from %2 and click Paste into active window, or press Ctrl+V anywhere.",
                     target_name,
                     device_name
                 ),

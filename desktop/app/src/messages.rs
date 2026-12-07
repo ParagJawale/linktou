@@ -1877,11 +1877,11 @@ pub fn clear_attachment() {
 fn send_problem(error: &Error, group: bool) -> String {
     match error {
         // Only a phone with `sms.group` is asked for a group text (#720).
-        Error::Unsupported if group => tr!("Messages", "To text a group, update NectarLink on the phone."),
+        Error::Unsupported if group => tr!("Messages", "To text a group, update Linktou on the phone."),
         Error::Denied => tr!("Messages", "Messages are turned off for this phone."),
         Error::Unsupported => tr!(
             "Messages",
-            "The phone doesn't send texts for this PC. Allow it in the NectarLink app on the phone."
+            "The phone doesn't send texts for this PC. Allow it in the Linktou app on the phone."
         ),
         Error::Offline | Error::NotPaired | Error::Timeout => tr!("Messages", "The phone isn't connected."),
         Error::TooLarge => {
@@ -1922,7 +1922,7 @@ pub fn send(body: String) {
         Some(to) if to.len() == 1 || can_group => send_to(to, body),
         Some(_) => crate::bridge::app::show_message(tr!(
             "Messages",
-            "To reply to a group, update NectarLink on the phone."
+            "To reply to a group, update Linktou on the phone."
         )),
         // The box is already cleared: say so rather than lose it quietly.
         None => crate::bridge::app::show_message(tr!(

@@ -88,7 +88,7 @@ pub fn start(device: DeviceId) {
             end(device);
             show_message(match e {
                 nectarlink_core::Error::Unsupported => {
-                    tr!("Calls", "This phone doesn't let NectarLink reach its calls' sound.")
+                    tr!("Calls", "This phone doesn't let Linktou reach its calls' sound.")
                 }
                 nectarlink_core::Error::NotFound => tr!("Calls", "That call is over."),
                 e => describe(&e),
@@ -166,12 +166,12 @@ pub(crate) fn mic_message(e: &MicError) -> String {
         #[cfg(windows)]
         MicError::Denied => tr!(
             "Calls",
-            "Windows keeps NectarLink off the microphone. Turn on Settings › Privacy & security › Microphone › Let desktop apps access your microphone, then try again."
+            "Windows keeps Linktou off the microphone. Turn on Settings › Privacy & security › Microphone › Let desktop apps access your microphone, then try again."
         ),
         #[cfg(target_os = "macos")]
         MicError::Denied => tr!(
             "Calls",
-            "macOS keeps NectarLink off the microphone. Turn on System Settings › Privacy & Security › Microphone › NectarLink, then try again."
+            "macOS keeps Linktou off the microphone. Turn on System Settings › Privacy & Security › Microphone › Linktou, then try again."
         ),
         #[cfg(any(windows, target_os = "macos"))]
         MicError::Missing => tr!("Calls", "No microphone on this PC to talk with."),

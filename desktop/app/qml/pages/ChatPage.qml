@@ -19,7 +19,7 @@ Item {
     readonly property bool canWrite: ChatModel.online && ChatModel.supported
     // Why nothing can be written now ("" when it can).
     readonly property string reason: !ChatModel.online ? qsTr("%1 isn't connected").arg(page.name)
-        : !ChatModel.supported ? qsTr("Update NectarLink on %1 to chat").arg(page.name)
+        : !ChatModel.supported ? qsTr("Update Linktou on %1 to chat").arg(page.name)
         : ""
     // The note of this PC's being changed in the box ("" for none).
     property string editingId: ""

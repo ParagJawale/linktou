@@ -200,7 +200,7 @@ pub fn start() -> io::Result<()> {
             tokio::spawn(async move {
                 let _client = client;
                 let _ = serve(stream, &signing, &enrolling, |request| async move {
-                    let node = crate::core_host::node().ok_or("NectarLink is still starting")?;
+                    let node = crate::core_host::node().ok_or("Linktou is still starting")?;
                     process(&node, request).await
                 })
                 .await;

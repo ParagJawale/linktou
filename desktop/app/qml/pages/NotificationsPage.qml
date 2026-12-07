@@ -522,7 +522,7 @@ Item {
                     : DeviceList.count === 0
                         ? qsTr("Pair your phone to view and dismiss notifications here.")
                         : page.needsNotificationAccess
-                            ? qsTr("Turn on Notification access in NectarLink on your phone to see alerts here.")
+                            ? qsTr("Turn on Notification access in Linktou on your phone to see alerts here.")
                             : page.notificationsToggleOff
                                 ? qsTr("Turn on Notifications for this phone in Settings.")
                                 : page.notificationsAvailable

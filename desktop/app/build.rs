@@ -268,13 +268,13 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "CompanyName", "The NectarLink contributors"
-      VALUE "FileDescription", "NectarLink"
+      VALUE "CompanyName", "The Linktou contributors"
+      VALUE "FileDescription", "Linktou"
       VALUE "FileVersion", "{version}"
       VALUE "InternalName", "nectarlink-desktop"
       VALUE "LegalCopyright", "GPL-3.0-or-later"
       VALUE "OriginalFilename", "nectarlink-desktop.exe"
-      VALUE "ProductName", "NectarLink"
+      VALUE "ProductName", "Linktou"
       VALUE "ProductVersion", "{version}"
     END
   END

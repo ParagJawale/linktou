@@ -101,7 +101,7 @@ Sheet {
                 Txt {
                     anchors.fill: parent
                     anchors.margins: 10
-                    text: qsTr("What part of NectarLink?")
+                    text: qsTr("What part of Linktou?")
                     muted: true
                     visible: Theme.hintShown(otherArea)
                 }
@@ -116,7 +116,7 @@ Sheet {
                     maximumLength: 60
                     selectByMouse: true
                     clip: true
-                    Accessible.name: qsTr("What part of NectarLink?")
+                    Accessible.name: qsTr("What part of Linktou?")
                 }
             }
 
@@ -211,7 +211,7 @@ Sheet {
                 width: parent.width
                 wrapMode: Text.WordWrap
                 role: "body"
-                text: qsTr("This is everything in the report. It will be public on GitHub. It has no names, messages, files, numbers or addresses from NectarLink, only what you wrote above.")
+                text: qsTr("This is everything in the report. It will be public on GitHub. It has no names, messages, files, numbers or addresses from Linktou, only what you wrote above.")
             }
             Txt {
                 width: parent.width
@@ -310,7 +310,7 @@ Sheet {
                         case "sending": return qsTr("Sending the report")
                         case "filed": return qsTr("Sent. This is report #%1.").arg(Report.sentIssue)
                         case "queued": return qsTr("Sent. It will be filed shortly.")
-                        case "later": return qsTr("NectarLink couldn't reach the report service. It will send the report later by itself.")
+                        case "later": return qsTr("Linktou couldn't reach the report service. It will send the report later by itself.")
                         case "limited": return qsTr("Too many reports came from this network today. Use Open on GitHub, or send it tomorrow.")
                         case "failed": return qsTr("The report couldn't be sent. Use Open on GitHub instead.")
                         }

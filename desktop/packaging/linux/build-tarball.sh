@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Builds a portable Linux tarball for NectarLink Desktop:
+# Builds a portable Linux tarball for Linktou Desktop:
 #   dist/Nectarlink-<version>-linux-<arch>.tar.gz
 # including install.sh and uninstall.sh helper scripts.
 
@@ -211,7 +211,7 @@ install -m 0644 "${SELF_DIR}/share/metainfo/org.nectarlink.desktop.metainfo.xml"
 if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database -q "${APPS_DIR}" || true
 fi
-echo "Installed NectarLink to ${PREFIX} (${BIN_LINK})"
+echo "Installed Linktou to ${PREFIX} (${BIN_LINK})"
 EOF
 chmod 0755 "${BUNDLE_DIR}/install.sh"
 
@@ -235,7 +235,7 @@ else
     rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps/nectarlink.svg"
     rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/512x512/apps/nectarlink.png"
 fi
-echo "Uninstalled NectarLink."
+echo "Uninstalled Linktou."
 EOF
 chmod 0755 "${BUNDLE_DIR}/uninstall.sh"
 

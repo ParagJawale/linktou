@@ -3,7 +3,7 @@ import QtQuick
 import app.nectarlink
 
 // Asks before quitting when it would cut something off (#814): one line for
-// each thing that stops. Cancel keeps NectarLink running.
+// each thing that stops. Cancel keeps Linktou running.
 Sheet {
     id: quitSheet
     property var lines: []
@@ -20,7 +20,7 @@ Sheet {
         spacing: 14
         Txt {
             width: parent.width
-            text: qsTr("Quit NectarLink?")
+            text: qsTr("Quit Linktou?")
             role: "headline"
             wrapMode: Text.Wrap
         }

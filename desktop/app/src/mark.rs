@@ -1,29 +1,29 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The NectarLink mark, the Waggle Dance (`assets/brand/icon.svg`): two loops,
-//! the phone and the PC, around a drop of nectar, tilted like a bee's waggle
-//! run, on an espresso tile with a warm glow. Drawn in code at any pixel
-//! size: the tray, window and toast icons at runtime, and the executable's
-//! icon at build time (`build.rs` includes this file), so every size is sharp
-//! without bitmap assets. At 32 px and below the strokes are heavier and the
-//! tile fills more of the square, as in the hand-tuned small sizes.
+//! The Linktou mark (`assets/brand/linktou-icon.svg`): two dots, one for the
+//! phone and one for the PC, joined by one bold burnt-orange rainbow arc
+//! above them, the arc ends meeting the dots, on a cream tile. Drawn in code
+//! at any pixel size: the tray, window and toast icons at runtime, and the
+//! executable's icon at build time (`build.rs` includes this file), so every
+//! size is sharp without bitmap assets. At 32 px and below the strokes are
+//! heavier and the tile fills more of the square, as in the hand-tuned small
+//! sizes. The upstream NectarLink mark (the Waggle Dance) is kept only in
+//! `assets/brand/icon.svg` for upstream reference; this file draws Linktou.
 
-/// Espresso tile, its glow, the honey rim, and the two loops and the drop
-/// (docs/design/tokens.json, Honey palette).
-const TILE: [f32; 3] = rgb(0x2C, 0x16, 0x00);
-const GLOW: [f32; 3] = rgb(0x69, 0x3C, 0x00);
-const RIM: [f32; 3] = rgb(0xFF, 0xB9, 0x5F);
-const PHONE: [f32; 3] = rgb(0xFF, 0xF8, 0xF3);
-const PC: [f32; 3] = rgb(0xFF, 0xDD, 0xB8);
-const NECTAR: [f32; 3] = rgb(0xFF, 0xB9, 0x5F);
+// Cream tile, its orange rim, the ink dots and the orange arc
+// (docs/design/tokens.json, Linktou palette).
+const TILE: [f32; 3] = rgb(0xFA, 0xF8, 0xF3);
+const RIM: [f32; 3] = rgb(0xE6, 0x5C, 0x00);
+const INK: [f32; 3] = rgb(0x1F, 0x1E, 0x1B);
+const ORANGE: [f32; 3] = rgb(0xE6, 0x5C, 0x00);
 
-/// The loops in a 100×100 design grid, before the tilt: each is two cubic
-/// Béziers (start, control, control, end, control, control, end).
-const LEFT_LOOP: [(f32, f32); 7] =
-    [(41.5, 42.5), (26.0, 24.0), (13.5, 31.0), (13.5, 50.0), (13.5, 69.0), (26.0, 76.0), (41.5, 57.5)];
-const RIGHT_LOOP: [(f32, f32); 7] =
-    [(58.5, 42.5), (74.0, 24.0), (86.5, 31.0), (86.5, 50.0), (86.5, 69.0), (74.0, 76.0), (58.5, 57.5)];
-/// The tilt, degrees (counterclockwise on screen).
-const TILT: f32 = -25.0;
+/// The arc in a 100x100 design grid: the upper half of an ellipse centred
+/// at (50, 68.4), from the left dot to the right dot. The dots sit at the
+/// arc's ends, so the arc meets them.
+const ARC_CENTER: (f32, f32) = (50.0, 68.4);
+const ARC_RX: f32 = 30.3;
+const ARC_RY: f32 = 39.5;
+const DOT_LEFT: (f32, f32) = (19.7, 68.4);
+const DOT_RIGHT: (f32, f32) = (80.3, 68.4);
 
 /// Supersampling grid per pixel (SS×SS samples) for smooth edges.
 const SS: usize = 4;
@@ -37,26 +37,35 @@ struct Geometry {
     inset: f32,
     corner: f32,
     stroke: f32,
-    drop: f32,
+    dot: f32,
 }
 
 impl Geometry {
     fn for_size(size: usize) -> Self {
         if size <= 32 {
-            Geometry { inset: 2.0, corner: 20.0, stroke: 11.4, drop: 8.8 }
+            Geometry { inset: 2.0, corner: 20.0, stroke: 11.4, dot: 9.8 }
         } else {
-            Geometry { inset: 4.0, corner: 22.0, stroke: 10.4, drop: 8.2 }
+            Geometry { inset: 4.0, corner: 22.0, stroke: 10.4, dot: 9.2 }
         }
     }
+}
+
+/// The arc as a polyline: the upper half of its ellipse, 64 segments.
+fn arc_points() -> Vec<(f32, f32)> {
+    const STEPS: usize = 64;
+    (0..=STEPS)
+        .map(|step| {
+            let t = std::f32::consts::PI + step as f32 / STEPS as f32 * std::f32::consts::PI;
+            (ARC_CENTER.0 + ARC_RX * t.cos(), ARC_CENTER.1 + ARC_RY * t.sin())
+        })
+        .collect()
 }
 
 /// Renders the mark as straight-alpha RGBA, row by row, `size`×`size`.
 pub fn render(size: usize) -> Vec<u8> {
     let g = Geometry::for_size(size);
     let unit = 100.0 / size as f32;
-    let left = Stroke::new(&LEFT_LOOP);
-    let right = Stroke::new(&RIGHT_LOOP);
-    let (sin, cos) = (-TILT.to_radians()).sin_cos();
+    let arc = Stroke::new(&arc_points());
     // The rim is at least about a pixel wide, so the tile keeps an edge on dark taskbars.
     let rim = (1.5f32).max(unit * 0.6);
 
@@ -75,22 +84,16 @@ pub fn render(size: usize) -> Vec<u8> {
                         continue;
                     }
                     covered += 1;
-                    // Undo the tilt to test against the upright loops.
-                    let (dx, dy) = (x - 50.0, y - 50.0);
-                    let (ux, uy) = (50.0 + dx * cos - dy * sin, 50.0 + dx * sin + dy * cos);
                     let half = g.stroke / 2.0;
-                    let paint = if (dx * dx + dy * dy).sqrt() <= g.drop {
-                        NECTAR
-                    } else if left.within((ux, uy), half) {
-                        PHONE
-                    } else if right.within((ux, uy), half) {
-                        PC
+                    let in_dot = |c: (f32, f32)| (x - c.0).powi(2) + (y - c.1).powi(2) <= g.dot * g.dot;
+                    let paint = if in_dot(DOT_LEFT) || in_dot(DOT_RIGHT) {
+                        INK
+                    } else if arc.within((x, y), half) {
+                        ORANGE
                     } else if -edge <= rim {
                         mix(TILE, RIM, 0.34)
                     } else {
-                        // The glow fades from the middle to the tile color at 40 units.
-                        let t = ((dx * dx + dy * dy).sqrt() / 40.0).min(1.0);
-                        mix(GLOW, TILE, t)
+                        TILE
                     };
                     for c in 0..3 {
                         color[c] += paint[c];
@@ -110,22 +113,20 @@ pub fn render(size: usize) -> Vec<u8> {
     out
 }
 
-/// The mark in one colour, for the tray (#479): the two loops and the drop
+/// The mark in one colour, for the tray (#479): the two dots and the arc
 /// only, no tile, a little larger so it fills the square like other tray
 /// icons. Straight-alpha RGBA, `size`×`size`.
 // Only the Windows tray draws it; the build script and the other systems
 // compile this file too.
 #[allow(dead_code)]
 pub fn render_glyph(size: usize, color: [u8; 3]) -> Vec<u8> {
-    // Without the tile the loops span about 80 of the 100 units; scale them
-    // up to about 96 and draw them bolder, so they read at 16 px.
+    // Without the tile the mark spans about 60 of the 100 units wide; scale
+    // it up to about 96 and draw it bolder, so it reads at 16 px.
     const SCALE: f32 = 1.18;
     let stroke = if size <= 32 { 13.0 } else { 11.6 };
-    let drop = if size <= 32 { 9.6 } else { 9.0 };
+    let dot = if size <= 32 { 10.6 } else { 10.0 };
     let unit = 100.0 / size as f32;
-    let left = Stroke::new(&LEFT_LOOP);
-    let right = Stroke::new(&RIGHT_LOOP);
-    let (sin, cos) = (-TILT.to_radians()).sin_cos();
+    let arc = Stroke::new(&arc_points());
     let mut out = vec![0u8; size * size * 4];
     for py in 0..size {
         for px in 0..size {
@@ -134,14 +135,12 @@ pub fn render_glyph(size: usize, color: [u8; 3]) -> Vec<u8> {
                 for sx in 0..SS {
                     let x = (px as f32 + (sx as f32 + 0.5) / SS as f32) * unit;
                     let y = (py as f32 + (sy as f32 + 0.5) / SS as f32) * unit;
-                    // Back into the design grid, then undo the tilt.
+                    // Back into the design grid.
                     let (dx, dy) = ((x - 50.0) / SCALE, (y - 50.0) / SCALE);
-                    let (ux, uy) = (50.0 + dx * cos - dy * sin, 50.0 + dx * sin + dy * cos);
+                    let (gx, gy) = (50.0 + dx, 50.0 + dy);
                     let half = stroke / 2.0;
-                    if (dx * dx + dy * dy).sqrt() <= drop
-                        || left.within((ux, uy), half)
-                        || right.within((ux, uy), half)
-                    {
+                    let in_dot = |c: (f32, f32)| (gx - c.0).powi(2) + (gy - c.1).powi(2) <= dot * dot;
+                    if in_dot(DOT_LEFT) || in_dot(DOT_RIGHT) || arc.within((gx, gy), half) {
                         inside += 1;
                     }
                 }
@@ -176,32 +175,10 @@ fn rounded_square_distance(x: f32, y: f32, inset: f32, r: f32) -> f32 {
     (qx * qx + qy * qy).sqrt() - r
 }
 
-/// A loop's two Béziers as points close enough together to measure against.
-fn polyline(loop_points: &[(f32, f32); 7]) -> Vec<(f32, f32)> {
-    const STEPS: usize = 32;
-    let mut points = Vec::with_capacity(STEPS * 2 + 1);
-    for segment in [&loop_points[0..4], &loop_points[3..7]] {
-        for step in 0..=STEPS {
-            if step == 0 && !points.is_empty() {
-                continue;
-            }
-            let t = step as f32 / STEPS as f32;
-            let u = 1.0 - t;
-            let (a, b, c, d) = (segment[0], segment[1], segment[2], segment[3]);
-            let w = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t];
-            points.push((
-                w[0] * a.0 + w[1] * b.0 + w[2] * c.0 + w[3] * d.0,
-                w[0] * a.1 + w[1] * b.1 + w[2] * c.1 + w[3] * d.1,
-            ));
-        }
-    }
-    points
-}
-
-/// A loop as a polyline, with the box around its points. Most samples are
-/// far from a loop, and the box rules them out without measuring every
-/// segment. Drawing the icon at every size, as the app does at startup, took
-/// about 375 ms that way and takes about 90 ms now.
+/// A polyline, with the box around its points. Most samples are far from
+/// the arc, and the box rules them out without measuring every segment.
+/// Drawing the icon at every size, as the app does at startup, took about
+/// 375 ms that way and takes about 90 ms now.
 struct Stroke {
     points: Vec<(f32, f32)>,
     min: (f32, f32),
@@ -209,8 +186,8 @@ struct Stroke {
 }
 
 impl Stroke {
-    fn new(loop_points: &[(f32, f32); 7]) -> Self {
-        let points = polyline(loop_points);
+    fn new(points: &[(f32, f32)]) -> Self {
+        let points = points.to_vec();
         let mut min = (f32::INFINITY, f32::INFINITY);
         let mut max = (f32::NEG_INFINITY, f32::NEG_INFINITY);
         for &(x, y) in &points {
@@ -220,10 +197,10 @@ impl Stroke {
         Stroke { points, min, max }
     }
 
-    /// Whether `p` is at most `half` from the loop. Every segment lies in the
-    /// box, so a point more than `half` outside it is too far. The extra unit
-    /// is far more than any rounding, so the answer is always the one
-    /// measuring every segment gives.
+    /// Whether `p` is at most `half` from the polyline. Every segment lies
+    /// in the box, so a point more than `half` outside it is too far. The
+    /// extra unit is far more than any rounding, so the answer is always
+    /// the one measuring every segment gives.
     fn within(&self, p: (f32, f32), half: f32) -> bool {
         let margin = half + 1.0;
         if p.0 < self.min.0 - margin
@@ -266,27 +243,28 @@ mod tests {
     }
 
     #[test]
-    fn corners_are_transparent_and_the_drop_sits_in_the_middle() {
+    fn corners_are_transparent_and_the_tile_is_cream() {
         let size = 64;
         let img = render(size);
         assert_eq!(img.len(), size * size * 4);
         assert_eq!(pixel(&img, size, 0, 0)[3], 0, "rounded corner");
+        // The middle of the tile, below the arc: cream, opaque.
         let middle = pixel(&img, size, 32, 32);
-        assert_eq!(middle, [0xFF, 0xB9, 0x5F, 255], "the nectar drop");
-        // Near the top edge, between the loops: the dark tile.
-        let tile = pixel(&img, size, 32, 8);
-        assert!(tile[0] < 0x80 && tile[3] == 255, "{tile:?}");
+        assert_eq!(middle, [0xFA, 0xF8, 0xF3, 255], "cream tile");
     }
 
     #[test]
-    fn both_loops_are_drawn() {
+    fn the_arc_and_both_dots_are_drawn() {
         let size = 128;
         let img = render(size);
-        let light = |p: [u8; 4]| p[0] > 0xF0 && p[3] == 255;
-        // Somewhere left and right of the drop there's loop ink.
-        let left = (8..56).any(|x| light(pixel(&img, size, x, 64)) || light(pixel(&img, size, x, 70)));
-        let right = (72..120).any(|x| light(pixel(&img, size, x, 64)) || light(pixel(&img, size, x, 58)));
-        assert!(left && right);
+        // Top of the arc, at the middle of the tile.
+        let arc = pixel(&img, size, 64, 37);
+        assert_eq!(arc, [0xE6, 0x5C, 0x00, 255], "orange arc, {arc:?}");
+        // The dots, left and right where the arc ends.
+        let left = pixel(&img, size, 25, 88);
+        assert_eq!(left, [0x1F, 0x1E, 0x1B, 255], "left dot, {left:?}");
+        let right = pixel(&img, size, 103, 88);
+        assert_eq!(right, [0x1F, 0x1E, 0x1B, 255], "right dot, {right:?}");
     }
 
     #[test]
@@ -294,13 +272,16 @@ mod tests {
         for size in [16, 20, 24, 32] {
             let img = render_glyph(size, [255, 255, 255]);
             assert_eq!(pixel(&img, size, 0, 0)[3], 0, "corner at {size}");
-            let c = size / 2;
-            assert_eq!(pixel(&img, size, c, c), [255, 255, 255, 255], "drop at {size}");
             assert!(img.chunks(4).all(|p| p[3] == 0 || p[..3] == [255, 255, 255]));
-            // Both loops: something drawn in the left and the right third.
+            // Both dots: something drawn in the left and the right third.
             let drawn =
                 |x0: usize, x1: usize| (0..size).any(|y| (x0..x1).any(|x| pixel(&img, size, x, y)[3] > 128));
-            assert!(drawn(0, size / 3) && drawn(size * 2 / 3, size), "loops at {size}");
+            assert!(drawn(0, size / 3) && drawn(size * 2 / 3, size), "dots at {size}");
+            // The arc: something drawn in the top half.
+            assert!(
+                (0..size / 2).any(|y| (0..size).any(|x| pixel(&img, size, x, y)[3] > 128)),
+                "arc at {size}"
+            );
         }
     }
 

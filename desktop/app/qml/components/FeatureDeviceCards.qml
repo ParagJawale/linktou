@@ -130,7 +130,7 @@ Column {
                             if (!block) return ""
                             if (asked) return qsTr("Sent. Finish on %1.").arg(card.deviceName)
                             if (block.ask.length > 0 && card.online && !card.perms.canAsk)
-                                return block.text + " " + qsTr("Open NectarLink on %1 to allow it.").arg(card.deviceName)
+                                return block.text + " " + qsTr("Open Linktou on %1 to allow it.").arg(card.deviceName)
                             return block.text
                         }
                         width: parent.width

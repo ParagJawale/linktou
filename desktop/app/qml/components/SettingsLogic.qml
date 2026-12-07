@@ -141,7 +141,7 @@ Item {
         case "updateApp":
             return f.target === "desktop"
                 ? { kind: "unsupported", text: qsTr("Not on this PC yet."), ask: "", blocked: true }
-                : { kind: "update", text: qsTr("Needs a newer NectarLink on %1").arg(deviceName), ask: "", blocked: true }
+                : { kind: "update", text: qsTr("Needs a newer Linktou on %1").arg(deviceName), ask: "", blocked: true }
         case "enablePath":
             return { kind: "path", text: qsTr("Needs Connect over mobile data, in Connection"), ask: "", blocked: true }
         }

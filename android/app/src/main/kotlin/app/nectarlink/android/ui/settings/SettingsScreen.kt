@@ -1491,6 +1491,7 @@ fun SettingsScreen(
                     }
                     SettingRowDivider()
                     Text(stringResource(R.string.about_version, BuildConfig.VERSION_NAME), style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.about_fork), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     CheckForUpdates(updater)
                     SettingRowDivider()
                     DailyCountRow()

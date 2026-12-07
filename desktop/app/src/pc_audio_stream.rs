@@ -1732,7 +1732,7 @@ mod imp {
             };
 
             let stream = open_capture(true).expect("a capture");
-            assert!(stream.is_process_loopback, "the capture without NectarLink's own sound opened");
+            assert!(stream.is_process_loopback, "the capture without Linktou's own sound opened");
             // SAFETY: the whole output, as before this change.
             let (all, all_capture, all_bits) = unsafe {
                 let enumerator: IMMDeviceEnumerator =
@@ -1770,7 +1770,7 @@ mod imp {
                 let _ = stream.client.Stop();
                 let _ = all.Stop();
             }
-            eprintln!("whole output {everything}, without NectarLink {without_us}");
+            eprintln!("whole output {everything}, without Linktou {without_us}");
             assert!(everything > 0.001, "the whole output didn't pick the tone up: {everything}");
             assert!(without_us < everything / 10.0, "own sound got through: {without_us} vs {everything}");
         }

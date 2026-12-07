@@ -10,8 +10,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
-pub const SOURCE_NAME: &str = "NectarLink_Virtual_Mic";
-pub const DEFAULT_DESCRIPTION: &str = "NectarLink Phone Microphone";
+pub const SOURCE_NAME: &str = "Linktou_Virtual_Mic";
+pub const DEFAULT_DESCRIPTION: &str = "Linktou Phone Microphone";
 const FIFO_FILENAME: &str = "nectarlink-vmic.pcm";
 
 /// Returns a user-private path for the virtual microphone FIFO.
@@ -72,7 +72,7 @@ pub fn sanitize_phone_name(phone_name: &str) -> Option<String> {
 ///    inner single quotes so spaces in the phone's name are preserved.
 pub fn format_source_properties(phone_name: Option<&str>) -> String {
     let description = match phone_name.and_then(sanitize_phone_name) {
-        Some(name) => format!("{name} (NectarLink)"),
+        Some(name) => format!("{name} (Linktou)"),
         None => DEFAULT_DESCRIPTION.to_string(),
     };
     format!("source_properties=\"device.description='{description}'\"")
@@ -85,7 +85,7 @@ pub fn format_source_properties(phone_name: Option<&str>) -> String {
 pub fn format_source_properties_with_channels(phone_name: Option<&str>, channels: u8) -> String {
     let mode = if channels <= 1 { "Mono" } else { "Stereo" };
     let description = match phone_name.and_then(sanitize_phone_name) {
-        Some(name) => format!("{name} (NectarLink) {mode}"),
+        Some(name) => format!("{name} (Linktou) {mode}"),
         None => format!("{DEFAULT_DESCRIPTION} {mode}"),
     };
     format!("source_properties=\"device.description='{description}' device.profile.description='{mode}'\"")
@@ -197,7 +197,7 @@ pub fn parse_stale_pipe_source_modules(pactl_short: &str) -> Vec<u32> {
             continue;
         }
         if (trimmed.contains(SOURCE_NAME)
-            || trimmed.contains("NectarLink_Phone_Microphone")
+            || trimmed.contains("Linktou_Phone_Microphone")
             || trimmed.contains(FIFO_FILENAME))
             && let Some(id_str) = trimmed.split_whitespace().next()
             && let Ok(id) = id_str.parse::<u32>()
@@ -627,35 +627,35 @@ mod tests {
     fn format_source_properties_quotes_description_and_strips_unsafe_chars() {
         assert_eq!(
             format_source_properties(None),
-            "source_properties=\"device.description='NectarLink Phone Microphone'\""
+            "source_properties=\"device.description='Linktou Phone Microphone'\""
         );
         assert_eq!(
             format_source_properties(Some("   ")),
-            "source_properties=\"device.description='NectarLink Phone Microphone'\""
+            "source_properties=\"device.description='Linktou Phone Microphone'\""
         );
         assert_eq!(
             format_source_properties(Some("Pixel 9a")),
-            "source_properties=\"device.description='Pixel 9a (NectarLink)'\""
+            "source_properties=\"device.description='Pixel 9a (Linktou)'\""
         );
         assert_eq!(
             format_source_properties(Some("Samsung   S20   FE (Work)")),
-            "source_properties=\"device.description='Samsung S20 FE (Work) (NectarLink)'\""
+            "source_properties=\"device.description='Samsung S20 FE (Work) (Linktou)'\""
         );
         assert_eq!(
             format_source_properties(Some("Jochen's \"Phone\" \\ \n\t")),
-            "source_properties=\"device.description='Jochens Phone (NectarLink)'\""
+            "source_properties=\"device.description='Jochens Phone (Linktou)'\""
         );
         assert_eq!(
             format_source_properties(Some("Phone' file=/etc/passwd; $(id) `uname`")),
-            "source_properties=\"device.description='Phone fileetcpasswd (id) uname (NectarLink)'\""
+            "source_properties=\"device.description='Phone fileetcpasswd (id) uname (Linktou)'\""
         );
         assert_eq!(
             format_source_properties(Some("'\"\\=;$`{}")),
-            "source_properties=\"device.description='NectarLink Phone Microphone'\""
+            "source_properties=\"device.description='Linktou Phone Microphone'\""
         );
         let long_name = "A".repeat(120);
         let props = format_source_properties(Some(&long_name));
-        assert!(props.contains(&format!("'{} (NectarLink)'", "A".repeat(64))));
+        assert!(props.contains(&format!("'{} (Linktou)'", "A".repeat(64))));
 
         assert_eq!(
             format_file_arg(Path::new("/run/user/1000/nectarlink-vmic.pcm")).unwrap(),
@@ -682,8 +682,8 @@ mod tests {
     fn parse_stale_pipe_source_modules_identifies_nectarlink_modules_only() {
         let sample = "\
 25\tmodule-native-protocol-unix\t\n\
-536870913\tmodule-pipe-source\tsource_name=NectarLink_Virtual_Mic file=/tmp/nectarlink-vmic.pcm format=s16le rate=48000 channels=1 source_properties=device.description=NectarLink_Phone_Microphone\n\
-536870914\tmodule-pipe-source\tsource_name=NectarLink_Virtual_Mic file=\"/run/user/1000/nectarlink-vmic.pcm\" format=s16le rate=48000 channels=1 source_properties=\"device.description='IOSMOB5 (NectarLink)'\"\n\
+536870913\tmodule-pipe-source\tsource_name=Linktou_Virtual_Mic file=/tmp/nectarlink-vmic.pcm format=s16le rate=48000 channels=1 source_properties=device.description=Linktou_Phone_Microphone\n\
+536870914\tmodule-pipe-source\tsource_name=Linktou_Virtual_Mic file=\"/run/user/1000/nectarlink-vmic.pcm\" format=s16le rate=48000 channels=1 source_properties=\"device.description='IOSMOB5 (Linktou)'\"\n\
 536870915\tmodule-pipe-source\tsource_name=Other_Pipe file=/tmp/other.pcm\n";
         assert_eq!(parse_stale_pipe_source_modules(sample), vec![536870913, 536870914]);
     }
@@ -694,11 +694,11 @@ mod tests {
         assert_eq!(format_channel_map(2), "channel_map=front-left,front-right");
         assert_eq!(
             format_source_properties_with_channels(Some("IOSMOB5"), 1),
-            "source_properties=\"device.description='IOSMOB5 (NectarLink) Mono' device.profile.description='Mono'\""
+            "source_properties=\"device.description='IOSMOB5 (Linktou) Mono' device.profile.description='Mono'\""
         );
         assert_eq!(
             format_source_properties_with_channels(Some("IOSMOB5"), 2),
-            "source_properties=\"device.description='IOSMOB5 (NectarLink) Stereo' device.profile.description='Stereo'\""
+            "source_properties=\"device.description='IOSMOB5 (Linktou) Stereo' device.profile.description='Stereo'\""
         );
 
         let mut mono = Vec::new();

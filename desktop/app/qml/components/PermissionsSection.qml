@@ -50,7 +50,7 @@ Column {
                 if (section.logic.wasAsked(deviceId, what))
                     return qsTr("Sent. Finish on %1.").arg(deviceName)
                 if (online && !perms.canAsk)
-                    return qsTr("Open NectarLink on %1 to allow it.").arg(deviceName)
+                    return qsTr("Open Linktou on %1 to allow it.").arg(deviceName)
                 return ""
             }
 
@@ -282,7 +282,7 @@ Column {
                     width: parent.width
                     iconPath: Icons.settingsLock
                     title: qsTr("Unlock this PC with the phone")
-                    description: qsTr("Needs NectarLink in its default folder, Program Files. Reinstall it there to use this; your settings and pairings stay.")
+                    description: qsTr("Needs Linktou in its default folder, Program Files. Reinstall it there to use this; your settings and pairings stay.")
                 }
             }
             Txt {

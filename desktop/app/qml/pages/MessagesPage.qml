@@ -1209,7 +1209,7 @@ Item {
                                     ? qsTr("Add another recipient")
                                     : Messages.canGroup
                                         ? qsTr("Up to %1 people in a group text").arg(page.groupLimit)
-                                        : qsTr("Update NectarLink on the phone to text a group")
+                                        : qsTr("Update Linktou on the phone to text a group")
                         }
                     }
                 }
@@ -1618,7 +1618,7 @@ Item {
                             : composer.isChat
                                 ? qsTr("Reply in %1…").arg(Messages.currentAppName)
                                 : composer.groupBlocked
-                                    ? qsTr("Update NectarLink on the phone to reply to a group")
+                                    ? qsTr("Update Linktou on the phone to reply to a group")
                                     : Messages.hasAttachment
                                         ? qsTr("Add a caption (optional)…")
                                         : composer.groupText

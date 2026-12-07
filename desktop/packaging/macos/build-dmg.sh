@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Builds a macOS .app bundle and compressed .dmg installer for NectarLink Desktop:
+# Builds a macOS .app bundle and compressed .dmg installer for Linktou Desktop:
 #   dist/Nectarlink-<version>-macos-<arch>.dmg
 
 set -euo pipefail
@@ -134,7 +134,7 @@ DMG_PATH="${OUT_DIR}/Nectarlink-${VERSION}-macos-${DMG_ARCH}.dmg"
 rm -f "${DMG_PATH}"
 
 echo "Creating ${DMG_PATH}..."
-hdiutil create -volname "NectarLink ${VERSION}" \
+hdiutil create -volname "Linktou ${VERSION}" \
     -srcfolder "${STAGE_DIR}" \
     -ov -format UDZO \
     "${DMG_PATH}" >/dev/null

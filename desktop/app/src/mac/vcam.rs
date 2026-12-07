@@ -110,7 +110,7 @@ pub fn register_hklm() -> Result<(), String> {
     };
     let Some(helper) = activation_helper_path() else {
         return Err(
-            "Camera Extension activation helper is missing; activate from a signed NectarLink.app bundle."
+            "Camera Extension activation helper is missing; activate from a signed Linktou.app bundle."
                 .into(),
         );
     };
@@ -141,7 +141,7 @@ pub fn unregister_hklm() -> Result<(), String> {
     }
     let Some(helper) = activation_helper_path() else {
         return Err(
-            "Camera Extension deactivation requires a signed NectarLink.app bundle or System Settings -> Login Items & Extensions."
+            "Camera Extension deactivation requires a signed Linktou.app bundle or System Settings -> Login Items & Extensions."
                 .into(),
         );
     };
@@ -242,7 +242,7 @@ mod tests {
 5 extension(s)
 --- com.apple.system_extension.cmio (Go to 'System Settings > General > Login Items & Extensions > Camera Extensions')
 enabled\tactive\tteamID\tbundleID (version)\tname\t[state]
-*\t*\tABC1234567\tcom.nectarlink.desktop.camera-extension (0.1.0/1)\tNectarLink Webcam\t[activated enabled]
+*\t*\tABC1234567\tcom.nectarlink.desktop.camera-extension (0.1.0/1)\tLinktou Webcam\t[activated enabled]
 ";
         assert!(parse_systemextensionsctl_list(sample));
     }
@@ -251,7 +251,7 @@ enabled\tactive\tteamID\tbundleID (version)\tname\t[state]
     fn parse_systemextensionsctl_list_ignores_waiting_for_user_and_other_bundles() {
         let waiting = "\
 --- com.apple.system_extension.cmio
-\t*\tABC1234567\tcom.nectarlink.desktop.camera-extension (0.1.0/1)\tNectarLink Webcam\t[activated waiting for user]
+\t*\tABC1234567\tcom.nectarlink.desktop.camera-extension (0.1.0/1)\tLinktou Webcam\t[activated waiting for user]
 ";
         assert!(!parse_systemextensionsctl_list(waiting));
 
@@ -266,9 +266,8 @@ enabled\tactive\tteamID\tbundleID (version)\tname\t[state]
     fn find_extension_bundle_in_app_layout() {
         let root = std::env::temp_dir().join(format!("nl_vcam_bundle_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let macos_dir = root.join("NectarLink.app/Contents/MacOS");
-        let sysx_dir =
-            root.join("NectarLink.app/Contents/Library/SystemExtensions").join(EXTENSION_BUNDLE_NAME);
+        let macos_dir = root.join("Linktou.app/Contents/MacOS");
+        let sysx_dir = root.join("Linktou.app/Contents/Library/SystemExtensions").join(EXTENSION_BUNDLE_NAME);
         std::fs::create_dir_all(&macos_dir).unwrap();
         std::fs::create_dir_all(&sysx_dir).unwrap();
 

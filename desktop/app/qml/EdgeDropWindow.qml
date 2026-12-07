@@ -10,7 +10,7 @@ import app.nectarlink
 Window {
     id: edgeDropWin
 
-    title: qsTr("NectarLink Drop")
+    title: qsTr("Linktou Drop")
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
         | Qt.WindowDoesNotAcceptFocus | Qt.WindowTransparentForInput
     color: "transparent"

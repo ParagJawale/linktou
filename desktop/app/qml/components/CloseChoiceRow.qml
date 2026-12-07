@@ -18,9 +18,9 @@ ListRow {
     iconPath: Icons.window
     title: qsTr("When closing the window")
     description: !trayAvailable
-        ? qsTr("Your desktop has no system tray, so closing the window quits NectarLink.")
-        : (mac ? qsTr("Keep NectarLink running in the menu bar, or quit it.")
-               : qsTr("Keep NectarLink running in the tray, or quit it."))
+        ? qsTr("Your desktop has no system tray, so closing the window quits Linktou.")
+        : (mac ? qsTr("Keep Linktou running in the menu bar, or quit it.")
+               : qsTr("Keep Linktou running in the tray, or quit it."))
 
     function choose(choice) {
         if (!trayAvailable)

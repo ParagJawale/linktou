@@ -72,7 +72,7 @@ awk -v version="${VERSION}" -v arch="${ARCH}" '
     { print }
     /^\[Desktop Entry\]$/ { in_entry = 1; next }
     in_entry && /^StartupWMClass=/ {
-        print "X-AppImage-Name=NectarLink"
+        print "X-AppImage-Name=Linktou"
         print "X-AppImage-Version=" version
         print "X-AppImage-Arch=" arch
         print "X-AppImage-Homepage=https://github.com/thtbee/nectarlink"

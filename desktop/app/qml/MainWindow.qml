@@ -69,7 +69,7 @@ NativeWindow {
         }
         if (targetId.indexOf("settings:") === 0) {
             // Settings opens the section, and the row when the link names one
-            // (settings:quit focuses Quit NectarLink).
+            // (settings:quit focuses Quit Linktou).
             window.pendingSettingsSection = targetId
             window.page = "settings"
             if (pageLoader.item && "openTarget" in pageLoader.item) {
@@ -183,7 +183,7 @@ NativeWindow {
 
     width: normalWidth
     height: normalHeight
-    title: "NectarLink"
+    title: "Linktou"
 
     function screenKey(s) {
         if (!s) return ""
@@ -1817,7 +1817,7 @@ NativeWindow {
             window.closeAfterAll()
     }
 
-    // Closes for real: App.onMainClosed() keeps NectarLink in the tray.
+    // Closes for real: App.onMainClosed() keeps Linktou in the tray.
     // handleClose() runs inside the close event that was held back, and Qt
     // ignores a close() made during that one, so close once it has returned.
     function closeAfterAll() {

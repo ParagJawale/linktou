@@ -134,7 +134,7 @@ Item {
         ],
         camera: [
             { toggle: "webcam", feature: "camera.webcam", icon: Icons.video, kinds: ["phone", "tablet"],
-              title: qsTr("Webcam"), description: qsTr("Use it as this PC's camera, as NectarLink Webcam.") }
+              title: qsTr("Webcam"), description: qsTr("Use it as this PC's camera, as Linktou Webcam.") }
         ],
         sound: [
             { toggle: "media", feature: "media.phone_control", icon: Icons.music, kinds: ["phone", "tablet"],
@@ -215,8 +215,8 @@ Item {
         // Sections by name too, so "camera" finds Camera.
         for (let i = 0; i < categories.length; i++)
             rows.push({ section: categories[i].id, title: categories[i].title, description: categories[i].subtitle, item: null })
-        // Quit NectarLink, at the foot of the sidebar or the page.
-        rows.push({ section: "quit", title: qsTr("Quit NectarLink"),
+        // Quit Linktou, at the foot of the sidebar or the page.
+        rows.push({ section: "quit", title: qsTr("Quit Linktou"),
                     description: qsTr("Stop running on this PC until you open it again"), item: null,
                     keywords: "quit exit close stop shut down " + qsTr("quit exit close stop shut down") })
         const matches = (row) => {
@@ -263,7 +263,7 @@ Item {
     function openTarget(target) {
         const parts = String(target || "").split(":")
         if (parts[0] !== "settings" || parts.length < 2) return
-        // settings:quit points at Quit NectarLink, not at a section.
+        // settings:quit points at Quit Linktou, not at a section.
         if (parts[1] === "quit") {
             Qt.callLater(page.focusQuit)
             return
@@ -754,7 +754,7 @@ Item {
         width: categoryRail.width
     }
 
-    // Search and the settings:quit link find Quit NectarLink: focused and
+    // Search and the settings:quit link find Quit Linktou: focused and
     // flashed, never quit.
     function focusQuit() {
         if (!page.onePage) {
@@ -1553,7 +1553,7 @@ Item {
                                     title: qsTr("Don't receive while your phone is away")
                                     description: [
                                         awayRow.awayNotify ? qsTr("Set on %1: On").arg(awayRow.name) : qsTr("Set on %1: Off").arg(awayRow.name),
-                                        awayRow.canAsk ? "" : qsTr("Change this in NectarLink on %1").arg(awayRow.name),
+                                        awayRow.canAsk ? "" : qsTr("Change this in Linktou on %1").arg(awayRow.name),
                                         awayRow.measuring && awayRow.proximityRssi > -999 ? qsTr("Signal from %1 now: %2 dBm").arg(awayRow.name).arg(awayRow.proximityRssi) : "",
                                         awayRow.noSignal ? qsTr("This PC can't send a Bluetooth signal, so your phone can only check that it's on the same network.") : ""
                                     ].filter(line => line.length > 0).join("\n")
@@ -1573,7 +1573,7 @@ Item {
                             iconPath: Icons.pause
                             title: qsTr("Keep pop-ups paused after a restart")
                             newKey: "keep-popups-paused"
-                            description: qsTr("Pause pop-ups on Home stays on until you resume them, even when NectarLink or the PC restarts.")
+                            description: qsTr("Pause pop-ups on Home stays on until you resume them, even when Linktou or the PC restarts.")
                             Toggle {
                                 label: qsTr("Keep pop-ups paused after a restart")
                                 checked: Preferences.keepPopupsPaused
@@ -2768,13 +2768,13 @@ Item {
                             }
                         }
                         Divider { width: parent.width }
-                        // Play in NectarLink pauses the other players (#867).
+                        // Play in Linktou pauses the other players (#867).
                         ListRow {
                             width: parent.width
                             iconPath: Icons.pause
                             title: qsTr("Play one at a time")
                             newKey: "play-one-at-a-time"
-                            description: qsTr("Pressing Play in NectarLink pauses whatever else is playing on this PC and your phones.")
+                            description: qsTr("Pressing Play in Linktou pauses whatever else is playing on this PC and your phones.")
                             Toggle {
                                 label: qsTr("Play one at a time")
                                 checked: Preferences.exclusivePlayback
@@ -3212,7 +3212,7 @@ Item {
                             width: parent.width
                             iconPath: Icons.palette
                             title: qsTr("App size")
-                            description: qsTr("Makes everything bigger, text included. Applies when you restart NectarLink.")
+                            description: qsTr("Makes everything bigger, text included. Applies when you restart Linktou.")
                             Segmented {
                                 options: [
                                     { value: 100, label: "100%" },
@@ -3721,8 +3721,8 @@ Item {
                             iconPath: Icons.globe
                             title: qsTr("Language")
                             description: Qt.platform.os === "windows"
-                                ? qsTr("NectarLink follows Windows unless you pick one.")
-                                : qsTr("NectarLink follows the system unless you pick one.")
+                                ? qsTr("Linktou follows Windows unless you pick one.")
+                                : qsTr("Linktou follows the system unless you pick one.")
                             Segmented {
                                 readonly property var other: page.languages.find(
                                     (l) => l.code === Preferences.language && l.code !== "en")
@@ -3835,7 +3835,7 @@ Item {
                                 Segmented {
                                     maxWidth: Math.max(180, trayLeftRow.width - 32)
                                     options: [
-                                        { value: "open", label: qsTr("Open NectarLink") },
+                                        { value: "open", label: qsTr("Open Linktou") },
                                         { value: "flyout", label: qsTr("Now playing") }
                                     ]
                                     value: Preferences.trayLeftClick
@@ -4637,7 +4637,7 @@ Item {
                             visible: Preferences.hideFromScreenCaptureSupported
                             iconPath: Icons.eyeOff
                             title: qsTr("Hide from screen sharing")
-                            description: qsTr("Keep NectarLink windows, mirrored screens, and popups out of screen shares and screenshots.")
+                            description: qsTr("Keep Linktou windows, mirrored screens, and popups out of screen shares and screenshots.")
                             Toggle {
                                 label: qsTr("Hide from screen sharing")
                                 checked: Preferences.hideFromScreenCapture
@@ -5024,17 +5024,17 @@ Item {
                             }
                         }
                         Divider { width: parent.width }
-                        // #439: off, NectarLink never asks a phone on a cable for USB debugging.
+                        // #439: off, Linktou never asks a phone on a cable for USB debugging.
                         ListRow {
                             width: parent.width
                             iconPath: Icons.usb
                             title: qsTr("Use USB debugging")
                             newKey: "usb-debugging"
                             description: Preferences.usbDebugging !== Preferences.usbDebuggingAtStart()
-                                ? qsTr("Applies when NectarLink restarts.")
+                                ? qsTr("Applies when Linktou restarts.")
                                 : Preferences.usbDebugging
                                     ? qsTr("Connect, pair, install the app and start Elevated over a USB cable. Your phone asks once to allow USB debugging.")
-                                    : qsTr("Off: NectarLink never asks a phone on a cable for USB debugging. Wi-Fi works as usual.")
+                                    : qsTr("Off: Linktou never asks a phone on a cable for USB debugging. Wi-Fi works as usual.")
                             Toggle {
                                 label: qsTr("Use USB debugging")
                                 checked: Preferences.usbDebugging
@@ -5201,7 +5201,7 @@ Item {
                         ListRow {
                             width: parent.width
                             iconPath: Icons.download
-                            title: qsTr("NectarLink %1").arg(AppController.version)
+                            title: qsTr("Linktou %1").arg(AppController.version)
                             description: AppController.updateStatus.length > 0
                                          ? AppController.updateStatus
                                          : !AppController.canUpdate
@@ -5285,7 +5285,7 @@ Item {
                                           ? qsTr("The newest build from every couple of hours, with the latest fixes and features, and sometimes new bugs. Back on Stable, this PC keeps its build until the next release is newer.")
                                           : qsTr("Releases, tested and less often."))
                                          + (Preferences.updateChannelShared
-                                            ? " " + qsTr("It's the same for everyone who uses NectarLink on this PC.")
+                                            ? " " + qsTr("It's the same for everyone who uses Linktou on this PC.")
                                             : "")
                             Segmented {
                                 options: [
@@ -5387,7 +5387,7 @@ Item {
                         ListRow {
                             width: parent.width
                             iconPath: Icons.desktop
-                            title: qsTr("NectarLink %1").arg(AppController.version)
+                            title: qsTr("Linktou %1").arg(AppController.version)
                             description: qsTr("This PC: %1").arg(AppController.deviceName)
                             Button {
                                 variant: "outline"
@@ -5395,6 +5395,19 @@ Item {
                                 iconPath: Icons.folder
                                 text: qsTr("Open logs")
                                 onClicked: Qt.openUrlExternally(AppController.logsUrl())
+                            }
+                        }
+                        Divider { width: parent.width }
+                        ListRow {
+                            width: parent.width
+                            iconPath: Icons.code
+                            title: qsTr("A fork of NectarLink")
+                            description: qsTr("Linktou is a fork of NectarLink by Bee (thtbee). Apps: GPL-3.0-or-later, core libraries: MPL-2.0.")
+                            Button {
+                                variant: "tonal"
+                                size: "sm"
+                                text: qsTr("Open")
+                                onClicked: Qt.openUrlExternally("https://github.com/thtbee/nectarlink")
                             }
                         }
                     }
@@ -5425,7 +5438,7 @@ Item {
                             iconPath: Icons.brandX
                             iconFilled: true
                             title: "𝕏"
-                            description: qsTr("Follow me. I post what's coming to NectarLink and other things I make.")
+                            description: qsTr("Follow me. I post what's coming to Linktou and other things I make.")
                             Button {
                                 variant: "tonal"
                                 size: "sm"
@@ -5451,8 +5464,8 @@ Item {
                         ListRow {
                             width: parent.width
                             iconPath: Icons.heart
-                            title: qsTr("Support NectarLink")
-                            description: qsTr("NectarLink is free and open source. If it makes your days a little easier, you can help keep it going. Thank you!")
+                            title: qsTr("Support Linktou")
+                            description: qsTr("Linktou is free and open source. If it makes your days a little easier, you can help keep it going. Thank you!")
                             Button {
                                 objectName: "supportButton"
                                 variant: "tonal"
@@ -5465,7 +5478,7 @@ Item {
                 }
             }
 
-            // Quit NectarLink after the last section on one page, where there's
+            // Quit Linktou after the last section on one page, where there's
             // no sidebar to pin it to (#814).
             Column {
                 visible: page.onePage
@@ -5593,7 +5606,7 @@ Item {
                 reason: !deviceCard.blocked ? ""
                     : settingsLogic.wasAsked(deviceCard.deviceId, deviceCard.block.ask) ? qsTr("Sent. Finish on %1.").arg(deviceCard.deviceName)
                     : deviceCard.block.text
-                description: needsProgramFiles ? qsTr("Needs NectarLink in its default folder, Program Files. Reinstall it there to use this; your settings and pairings stay.")
+                description: needsProgramFiles ? qsTr("Needs Linktou in its default folder, Program Files. Reinstall it there to use this; your settings and pairings stay.")
                                                : page.unlockDescription
                 Row {
                     spacing: 8
@@ -5649,7 +5662,7 @@ Item {
                             failed: qsTr("Couldn't set it up. Try again."),
                             registered: "",
                             register_failed: qsTr("Windows didn't allow it. Turn it off and on to try again."),
-                            needs_program_files: qsTr("Windows only loads this from NectarLink in Program Files. Reinstall it in its default folder, then turn this off and on.")
+                            needs_program_files: qsTr("Windows only loads this from Linktou in Program Files. Reinstall it in its default folder, then turn this off and on.")
                         }
                         unlockSetup.message = messages[result] !== undefined ? messages[result] : ""
                         unlockSetup.done = AppController.unlockSetUp(deviceCard.deviceId)
@@ -5863,7 +5876,7 @@ Item {
                 wrapMode: Text.WordWrap
                 role: "body"
                 muted: true
-                text: qsTr("The phone asks once to let this PC in. NectarLink there also needs All files access, or this folder under Selected folders only.")
+                text: qsTr("The phone asks once to let this PC in. Linktou there also needs All files access, or this folder under Selected folders only.")
             }
 
             Txt { text: qsTr("Folder on the phone"); role: "label" }
@@ -6103,10 +6116,10 @@ Item {
                 muted: true
                 text: Qt.platform.os === "linux"
                     ? (hotspotSheet.networks.length > 0
-                        ? qsTr("Wi-Fi networks this PC has joined before. Your system keeps their passwords; NectarLink never sees them.")
+                        ? qsTr("Wi-Fi networks this PC has joined before. Your system keeps their passwords; Linktou never sees them.")
                         : qsTr("This PC hasn't saved any Wi-Fi networks yet. Join the phone's hotspot once from your system Wi-Fi list first."))
                     : (hotspotSheet.networks.length > 0
-                        ? qsTr("Wi-Fi networks this PC has joined before. Windows keeps their passwords; NectarLink never sees them.")
+                        ? qsTr("Wi-Fi networks this PC has joined before. Windows keeps their passwords; Linktou never sees them.")
                         : qsTr("This PC hasn't saved any Wi-Fi networks yet. Join the phone's hotspot once from Windows' Wi-Fi list first."))
             }
             // A PC can have saved dozens of networks: the list scrolls.

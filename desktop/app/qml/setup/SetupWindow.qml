@@ -51,7 +51,7 @@ NativeWindow {
     minimumHeight: height
     maximumHeight: height
     visible: true
-    title: removing ? qsTr("Uninstall NectarLink") : qsTr("NectarLink Setup")
+    title: removing ? qsTr("Uninstall Linktou") : qsTr("Linktou Setup")
     color: bg
     backdrop: false
     darkFrame: dark
@@ -67,7 +67,7 @@ NativeWindow {
 
     FolderDialog {
         id: dirPicker
-        title: qsTr("Install NectarLink in")
+        title: qsTr("Install Linktou in")
         onAccepted: Setup.chooseDir(selectedFolder.toString())
     }
 
@@ -188,7 +188,7 @@ NativeWindow {
                 mipmap: true
                 scale: 1 + emblem.breath * 0.04
                 Accessible.role: Accessible.Graphic
-                Accessible.name: qsTr("NectarLink")
+                Accessible.name: qsTr("Linktou")
             }
             SadBee {
                 anchors.centerIn: parent
@@ -217,13 +217,13 @@ NativeWindow {
                 font.weight: Font.DemiBold
                 color: window.ink
                 text: window.phase === "failed"
-                    ? (window.removing ? qsTr("Couldn't uninstall NectarLink") : qsTr("Setup couldn't finish"))
+                    ? (window.removing ? qsTr("Couldn't uninstall Linktou") : qsTr("Setup couldn't finish"))
                     : window.phase === "working"
-                    ? (window.action === "remove" ? qsTr("Uninstalling NectarLink")
-                       : window.action === "update" ? qsTr("Updating NectarLink")
-                       : qsTr("Installing NectarLink"))
-                    : window.removing ? qsTr("Uninstall NectarLink?")
-                    : "NectarLink"
+                    ? (window.action === "remove" ? qsTr("Uninstalling Linktou")
+                       : window.action === "update" ? qsTr("Updating Linktou")
+                       : qsTr("Installing Linktou"))
+                    : window.removing ? qsTr("Uninstall Linktou?")
+                    : "Linktou"
             }
             Item { width: 1; height: 10 }
             Text {
@@ -237,7 +237,7 @@ NativeWindow {
                 text: window.phase === "failed" ? Setup.message
                     : window.phase === "working" ? Setup.step
                     : window.removing
-                    ? qsTr("Sorry to see you go. This uninstalls NectarLink and deletes its settings and pairings on this PC. Files you received stay in %1.").arg(Setup.receivedFolder)
+                    ? qsTr("Sorry to see you go. This uninstalls Linktou and deletes its settings and pairings on this PC. Files you received stay in %1.").arg(Setup.receivedFolder)
                     : Setup.kind === "update"
                     ? qsTr("Update from %1 to %2. Your settings and pairings stay as they are.").arg(Setup.installedVersion).arg(Setup.version)
                     : Setup.kind === "reinstall"
@@ -299,7 +299,7 @@ NativeWindow {
                 SetupButton {
                     visible: window.removing || window.phase === "failed"
                     filled: false
-                    text: window.removing && window.phase !== "failed" ? qsTr("Keep NectarLink") : qsTr("Close")
+                    text: window.removing && window.phase !== "failed" ? qsTr("Keep Linktou") : qsTr("Close")
                     ink: window.ink
                     focusColor: window.honey
                     onClicked: window.close()
@@ -470,7 +470,7 @@ NativeWindow {
                 font.pixelSize: 28
                 font.weight: Font.DemiBold
                 color: window.ink
-                text: window.removing ? qsTr("NectarLink is uninstalled") : qsTr("NectarLink is ready")
+                text: window.removing ? qsTr("Linktou is uninstalled") : qsTr("Linktou is ready")
             }
             Item { width: 1; height: 8 }
             Text {
@@ -532,7 +532,7 @@ NativeWindow {
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: 12
                 SetupButton {
-                    text: window.removing ? qsTr("Close") : qsTr("Open NectarLink")
+                    text: window.removing ? qsTr("Close") : qsTr("Open Linktou")
                     fill: window.removing ? window.ink : window.honey
                     ink: window.removing ? window.bg : window.onHoney
                     focusColor: window.honey
@@ -592,7 +592,7 @@ NativeWindow {
                         font.pixelSize: 14
                         color: window.muted
                         textFormat: Text.StyledText
-                        text: qsTr("NectarLink goes into Program Files, or the folder you choose, for everyone on this PC. Setup also:")
+                        text: qsTr("Linktou goes into Program Files, or the folder you choose, for everyone on this PC. Setup also:")
                             + "<br>&#8226; " + qsTr("allows it through Windows Firewall on private networks, so your phone can connect")
                             + "<br>&#8226; " + qsTr("adds a task that installs updates without an administrator prompt, where only administrators can change the folder")
                             + "<br>&#8226; " + qsTr("adds a Start menu shortcut, and a desktop one if you leave that ticked, and starts it with Windows (turn this off in Settings)")

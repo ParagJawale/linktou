@@ -192,7 +192,7 @@ impl Step {
     /// What the window says while this step runs. Call on the Qt thread.
     pub fn label(self) -> String {
         match self {
-            Step::Closing => tr!("Setup", "Closing NectarLink"),
+            Step::Closing => tr!("Setup", "Closing Linktou"),
             Step::Files => tr!("Setup", "Copying files"),
             #[cfg(not(target_os = "linux"))]
             Step::Firewall => tr!("Setup", "Allowing through Windows Firewall"),
@@ -376,7 +376,7 @@ pub fn remove(installed: &Path, mut on_event: impl FnMut(Event)) -> Outcome {
     if !uninstaller.is_file() {
         return Outcome::Failed(tr!(
             "Setup",
-            "The uninstaller is missing. Reinstall NectarLink, then uninstall it."
+            "The uninstaller is missing. Reinstall Linktou, then uninstall it."
         ));
     }
     let progress = progress_file("remove");
@@ -443,7 +443,7 @@ pub fn remove(installed: &Path, mut on_event: impl FnMut(Event)) -> Outcome {
         }
         Ok(126 | 127) => Outcome::Declined,
         Ok(code) => Outcome::Failed(tr!("Setup", "Uninstall stopped with code %1.", code)),
-        Err(e) => Outcome::Failed(tr!("Setup", "Couldn't uninstall NectarLink: %1", e)),
+        Err(e) => Outcome::Failed(tr!("Setup", "Couldn't uninstall Linktou: %1", e)),
     }
 }
 

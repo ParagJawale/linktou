@@ -1,6 +1,6 @@
 [package]
 name = "nectarlink-desktop"
-description = "NectarLink for Windows: the desktop app"
+description = "Linktou for Windows: the desktop app"
 version.workspace = true
 edition.workspace = true
 # Above the workspace minimum: material-colors needs Rust 1.97.

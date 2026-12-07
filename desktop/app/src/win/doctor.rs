@@ -269,7 +269,7 @@ pub fn adapters() -> Adapters {
 /// NectarLink's own firewall rule, named as setup names it
 /// (desktop/installer/nectarlink.nsi). Never NectarLink itself: that's what
 /// Windows names the rules it makes from its "allow access" prompt.
-const FIREWALL_RULE: &str = "NectarLink phone connections";
+const FIREWALL_RULE: &str = "Linktou phone connections";
 
 /// Lets `exe` through the firewall on all network profiles, removing any
 /// rules that block it. Asks for administrator rights (the UAC prompt) and

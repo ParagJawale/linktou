@@ -5,7 +5,7 @@ import QtQml.Models
 import app.nectarlink
 
 // Application root. The main window exists only while it's open: closing it
-// destroys it (freeing its GPU resources) and NectarLink keeps running in
+// destroys it (freeing its GPU resources) and Linktou keeps running in
 // the tray. A tray click, a second launch or a ringing request reopens it.
 QtObject {
     id: app
@@ -197,7 +197,7 @@ QtObject {
     }
 
     // The main window closed for good: MainWindow.handleClose() already chose
-    // to keep running, or NectarLink is on its way out.
+    // to keep running, or Linktou is on its way out.
     function onMainClosed() {
         if (mainLoader.active && mainLoader.item)
             mainLoader.item.saveWindowState()

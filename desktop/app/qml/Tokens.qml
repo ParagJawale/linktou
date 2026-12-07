@@ -552,6 +552,84 @@ QtObject {
               "warning": "#7A4A00"
             }
           }
+        },
+        "linktou": {
+          "description": "Linktou warm minimalist theme: cream paper, warm ink, one burnt-orange accent for primary actions only, deep teal for links and data only. Defined here 2026-12-08; not yet wired into the Theme enum or the theme picker, so the app still offers Hive, Bloom, Glass, Graphite and Fluent until that wiring lands. The generated Tokens.qml already carries it.",
+          "dynamicColor": false,
+          "fonts": {
+            "display": "Figtree",
+            "label": "Figtree",
+            "mono": "Space Mono",
+            "ui": "Figtree"
+          },
+          "label": {
+            "case": "none",
+            "size": 12.5,
+            "tracking": 0,
+            "weight": 600
+          },
+          "rules": [
+            "Hairline separation (outlineVariant) instead of shadows; cards use 20px radius.",
+            "Pill buttons; one orange primary button per screen.",
+            "Orange is for primary actions and selection only; teal is for links and data, so the two never compete.",
+            "Teal is the success colour; never use green."
+          ],
+          "shape": {
+            "full": 999,
+            "lg": 20,
+            "md": 16,
+            "sm": 10,
+            "xl": 24,
+            "xs": 6
+          },
+          "variants": {
+            "ink": {
+              "accent": "#5FB3B8",
+              "error": "#F0A39C",
+              "link": "#5FB3B8",
+              "onError": "#3B0B07",
+              "onPrimary": "#1F1E1B",
+              "onPrimaryContainer": "#FFD9C2",
+              "onSecondaryContainer": "#FAF8F3",
+              "onSurface": "#FAF8F3",
+              "onSurfaceVariant": "#B8B2A6",
+              "outline": "#8A8378",
+              "outlineVariant": "#3A372F",
+              "primary": "#F07A3D",
+              "primaryContainer": "#5A2E12",
+              "secondaryContainer": "#2E2B25",
+              "success": "#5FB3B8",
+              "surface": "#1F1E1B",
+              "surfaceContainer": "#23211D",
+              "surfaceContainerHigh": "#2A2822",
+              "surfaceContainerHighest": "#322F28",
+              "surfaceContainerLow": "#1A1917",
+              "warning": "#F5D58A"
+            },
+            "paper": {
+              "accent": "#125E63",
+              "error": "#9E2B25",
+              "link": "#125E63",
+              "onError": "#FFFFFF",
+              "onPrimary": "#FFFFFF",
+              "onPrimaryContainer": "#7A2E00",
+              "onSecondaryContainer": "#1F1E1B",
+              "onSurface": "#1F1E1B",
+              "onSurfaceVariant": "#5E5A54",
+              "outline": "#8A8378",
+              "outlineVariant": "#DDD5C4",
+              "primary": "#E65C00",
+              "primaryContainer": "#FDE3D3",
+              "secondaryContainer": "#F0E9DC",
+              "success": "#125E63",
+              "surface": "#FAF8F3",
+              "surfaceContainer": "#F1ECE2",
+              "surfaceContainerHigh": "#EBE4D6",
+              "surfaceContainerHighest": "#E4DCCB",
+              "surfaceContainerLow": "#F5F1E8",
+              "warning": "#8A5100"
+            }
+          }
         }
       },
       "typography": {

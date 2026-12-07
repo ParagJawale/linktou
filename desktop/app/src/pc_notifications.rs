@@ -250,7 +250,7 @@ mod tests {
 
     #[test]
     fn blocks_self_source_notifications() {
-        assert!(is_blocked_self_source("NectarLink"));
+        assert!(is_blocked_self_source("Linktou"));
         assert!(is_blocked_self_source("nectarlink-desktop"));
         assert!(is_blocked_self_source("notify-send"));
         assert!(is_blocked_self_source(""));
@@ -260,7 +260,7 @@ mod tests {
 
     #[test]
     fn forward_pc_toast_ignores_self_and_empty() {
-        assert!(!forward_pc_toast("NectarLink", "Connected", "Pixel 9"));
+        assert!(!forward_pc_toast("Linktou", "Connected", "Pixel 9"));
         assert!(!forward_pc_toast("Firefox", "   ", ""));
     }
 

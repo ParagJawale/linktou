@@ -2,7 +2,7 @@
 import QtQuick
 import app.nectarlink
 
-// Quit NectarLink, as Settings shows it (#814): pinned at the foot of the
+// Quit Linktou, as Settings shows it (#814): pinned at the foot of the
 // category rail, or after the last section in a narrow window. A quiet
 // button, never red, with the keyboard shortcut beside it.
 Rectangle {
@@ -28,7 +28,7 @@ Rectangle {
     border.color: Theme.primary
 
     Accessible.role: Accessible.Button
-    Accessible.name: qsTr("Quit NectarLink")
+    Accessible.name: qsTr("Quit Linktou")
     Accessible.description: qsTr("Stop running on this PC until you open it again")
     Accessible.onPressAction: AppController.quitApp()
     Keys.onPressed: (event) => {
@@ -57,7 +57,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             role: "label"
             size: 13
-            text: qsTr("Quit NectarLink")
+            text: qsTr("Quit Linktou")
             color: quitRow.fg
             elide: Text.ElideRight
         }

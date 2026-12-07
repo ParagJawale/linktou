@@ -176,7 +176,7 @@ Card {
                         ? qsTr("This PC only: no phone is connected. It records 5 seconds, then plays them back.")
                     : card.t.reason === "refused"
                         ? qsTr("This PC only: the phone didn't take the test. It records 5 seconds, then plays them back.")
-                        : qsTr("This PC only: the phone's NectarLink doesn't offer this test (update it, or check that calls through this PC are on for it). It records 5 seconds, then plays them back.")
+                        : qsTr("This PC only: the phone's Linktou doesn't offer this test (update it, or check that calls through this PC are on for it). It records 5 seconds, then plays them back.")
             }
         }
 

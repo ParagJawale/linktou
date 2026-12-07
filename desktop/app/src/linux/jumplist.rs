@@ -40,7 +40,7 @@ pub fn tasks() -> [(&'static str, String, String); 5] {
         (
             "open-timeline",
             tr!("JumpList", "Open Timeline"),
-            tr!("JumpList", "Open the chronological activity feed in NectarLink"),
+            tr!("JumpList", "Open the chronological activity feed in Linktou"),
         ),
     ]
 }
@@ -97,7 +97,7 @@ pub fn build_desktop_file(exe: &Path, icon_path: &Path, custom_data_dir: Option<
         "[Desktop Entry]\n\
          Type=Application\n\
          Version=1.1\n\
-         Name=NectarLink\n\
+         Name=Linktou\n\
          GenericName=Phone Companion\n\
          Comment=Connect your Android phone and Linux PC\n\
          Exec=\"{exe_str}\" %U\n\
