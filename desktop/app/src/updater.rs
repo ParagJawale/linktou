@@ -559,7 +559,7 @@ fn latest_for(channel: Channel, current: &str) -> Result<Option<Update>, String>
 /// Where an update's notes are: the project's page on GitHub, and nowhere
 /// else, whatever the feed or the API says.
 fn notes_url(given: &str) -> String {
-    const PROJECT: &str = "https://github.com/thtbee/nectarlink/";
+    const PROJECT: &str = "https://github.com/ParagJawale/linktou/";
     let safe = given.starts_with(PROJECT)
         && given.len() <= 512
         && given.chars().all(|c| c.is_ascii_graphic() && !matches!(c, '"' | '<' | '>' | '\\'));
@@ -1809,16 +1809,16 @@ mod tests {
 
     #[test]
     fn notes_only_open_on_the_projects_page() {
-        let ok = "https://github.com/thtbee/nectarlink/releases/tag/v0.1.6";
+        let ok = "https://github.com/ParagJawale/linktou/releases/tag/v0.1.6";
         assert_eq!(notes_url(ok), ok);
         for bad in [
-            "https://evil.example/thtbee/nectarlink",
-            "https://github.com/thtbee/nectarlink.evil.example/x",
+            "https://evil.example/ParagJawale/linktou",
+            "https://github.com/ParagJawale/linktou.evil.example/x",
             "http://github.com/thtbee/nectarlink/releases",
             "https://github.com/thtbee/nectarlink/releases\" onclick",
             "file:///C:/Windows/System32/calc.exe",
         ] {
-            assert_eq!(notes_url(bad), "https://github.com/thtbee/nectarlink/releases", "{bad}");
+            assert_eq!(notes_url(bad), "https://github.com/ParagJawale/linktou/releases", "{bad}");
         }
     }
 
@@ -1858,7 +1858,7 @@ mod tests {
             version: "9.0.0".into(),
             name: None,
             published: None,
-            notes: "https://github.com/thtbee/nectarlink/releases/tag/v9".into(),
+            notes: "https://github.com/ParagJawale/linktou/releases/tag/v9".into(),
             files: files
                 .iter()
                 .map(|(name, path)| feed::FeedFile {
@@ -1941,7 +1941,7 @@ mod tests {
             (x64.version.as_str(), x64.installer_url.as_str(), x64.sha256.as_str()),
             (
                 "9.0.0",
-                "https://github.com/thtbee/nectarlink/releases/download/v9/setup",
+                "https://github.com/ParagJawale/linktou/releases/download/v9/setup",
                 "a".repeat(64).as_str()
             )
         );
@@ -1950,7 +1950,7 @@ mod tests {
             (arm64.installer_name.as_str(), arm64.installer_url.as_str()),
             (
                 "Nectarlink-9.0.0-arm64-setup.exe",
-                "https://github.com/thtbee/nectarlink/releases/download/v9/setup-arm64"
+                "https://github.com/ParagJawale/linktou/releases/download/v9/setup-arm64"
             )
         );
         assert!(feed_update_for(&feed9(), "9.0.0", &["-x64-setup.exe"]).is_none(), "not newer");
@@ -1964,7 +1964,7 @@ mod tests {
             (appimage.installer_name.as_str(), appimage.installer_url.as_str()),
             (
                 "Nectarlink-9.0.0-x86_64.AppImage",
-                "https://github.com/thtbee/nectarlink/releases/download/v9/appimage-x64"
+                "https://github.com/ParagJawale/linktou/releases/download/v9/appimage-x64"
             )
         );
         let deb = feed_update_for(&feed9(), "0.0.1", &["_amd64.deb"]).unwrap();
@@ -1972,7 +1972,7 @@ mod tests {
             (deb.installer_name.as_str(), deb.installer_url.as_str()),
             (
                 "nectarlink_9.0.0_amd64.deb",
-                "https://github.com/thtbee/nectarlink/releases/download/v9/deb-amd64"
+                "https://github.com/ParagJawale/linktou/releases/download/v9/deb-amd64"
             )
         );
         #[cfg(target_os = "linux")]

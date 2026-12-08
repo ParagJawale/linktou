@@ -256,7 +256,9 @@ pub enum Outcome {
 }
 
 /// Whether the desktop has NectarLink's shortcut, which setup only adds when
-/// asked to (#102).
+/// asked to (#102). The filename stays `NectarLink.lnk` on purpose: on-disk
+/// paths do not rename in the Linktou rebrand, so an upgraded install keeps
+/// finding the shortcut it already made.
 #[cfg(windows)]
 pub fn has_desktop_shortcut() -> bool {
     crate::win::shortcut::public_desktop_dir().is_some_and(|dir| dir.join("NectarLink.lnk").is_file())

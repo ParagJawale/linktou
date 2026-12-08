@@ -46,6 +46,7 @@ plus the additions below.
 - **PC control (`pc.launch_app`, `pc.run_command`):** launch allowlisted apps and run allowlisted commands on the PC from the phone, with a 60s timeout and a 32 KiB output cap.
 - **Phone as speaker, fixed:** playing PC sound on the phone no longer plays on the laptop too, and muting the laptop no longer mutes the phone.
 - **Payment auto-off:** Linktou's Accessibility service turns off when a payment app (GPay, CRED) opens, because banking apps block payments while any screen-reading Accessibility service is on, then it can be re-enabled.
+- **Camera and microphone renamed:** the webcam is now "Linktou Webcam" and the phone microphone is now "Linktou Phone Microphone". After upgrading, reselect them in Zoom, Teams, OBS and Discord; the old NectarLink names will stop appearing.
 
 ## Download
 

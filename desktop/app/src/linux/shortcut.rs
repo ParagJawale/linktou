@@ -5,7 +5,8 @@
 // On Linux we store those canonical `.lnk` metadata files inside
 // `~/.local/share/nectarlink/send-to/` and mirror them into the file managers'
 // right-click menus:
-//   1. GNOME Files (Nautilus): `~/.local/share/nautilus/scripts/Send to <Name> (NectarLink)`
+//   1. GNOME Files (Nautilus): `~/.local/share/nautilus/scripts/Send to <Name> (Linktou)`
+//      (older installs used `(NectarLink)`; reads and cleanup accept both)
 //   2. KDE Dolphin (KIO ServiceMenus): `~/.local/share/kio/servicemenus/nectarlink-send-<id>.desktop`
 //   3. MATE Caja (with caja-actions; File Manager Actions):
 //      `~/.local/share/file-manager/actions/nectarlink-send-<id>.desktop`
@@ -113,11 +114,19 @@ pub fn write(path: &Path, shortcut: &Shortcut) -> Result<()> {
     Ok(())
 }
 
+/// A `X-<key>=<value>` line, reading the new `X-Linktou-*` key first and
+/// the old `X-NectarLink-*` key second, so shortcuts written by the NectarLink
+/// version keep working after the upgrade. Writes always use `X-Linktou-*`.
+fn prefixed<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    line.strip_prefix(&format!("X-Linktou-{key}="))
+        .or_else(|| line.strip_prefix(&format!("X-NectarLink-{key}=")))
+}
+
 /// The target path a shortcut points at, or `None` if it can't be read.
 pub fn target(path: &Path) -> Option<PathBuf> {
     let text = std::fs::read_to_string(path).ok()?;
     for line in text.lines() {
-        if let Some(rest) = line.strip_prefix("X-Linktou-Target=") {
+        if let Some(rest) = prefixed(line, "Target") {
             let trimmed = rest.trim();
             if !trimmed.is_empty() {
                 return Some(PathBuf::from(trimmed));
@@ -131,7 +140,7 @@ pub fn target(path: &Path) -> Option<PathBuf> {
 pub fn arguments(path: &Path) -> Option<String> {
     let text = std::fs::read_to_string(path).ok()?;
     for line in text.lines() {
-        if let Some(rest) = line.strip_prefix("X-Linktou-Args=") {
+        if let Some(rest) = prefixed(line, "Args") {
             return Some(rest.to_string());
         }
     }
@@ -145,11 +154,11 @@ fn read_shortcut(path: &Path) -> Option<Shortcut> {
     let mut args = None;
     let mut comment = String::new();
     for line in text.lines() {
-        if let Some(rest) = line.strip_prefix("X-Linktou-Target=") {
+        if let Some(rest) = prefixed(line, "Target") {
             target = Some(PathBuf::from(rest));
-        } else if let Some(rest) = line.strip_prefix("X-Linktou-Args=") {
+        } else if let Some(rest) = prefixed(line, "Args") {
             args = Some(rest.to_string());
-        } else if let Some(rest) = line.strip_prefix("X-Linktou-Comment=") {
+        } else if let Some(rest) = prefixed(line, "Comment") {
             comment = rest.to_string();
         }
     }
@@ -251,7 +260,11 @@ fn format_menu_label(path: &Path) -> String {
     let stem = cleaned.replace("..", "").trim().to_string();
     let stem = if stem.is_empty() { "Phone" } else { stem.as_str() };
     let with_prefix = if stem.starts_with("Send to ") { stem.to_string() } else { format!("Send to {stem}") };
-    if with_prefix.ends_with("(Linktou)") || with_prefix.contains("(Linktou ") {
+    if with_prefix.ends_with("(Linktou)")
+        || with_prefix.contains("(Linktou ")
+        || with_prefix.ends_with("(NectarLink)")
+        || with_prefix.contains("(NectarLink ")
+    {
         with_prefix
     } else {
         format!("{with_prefix} (Linktou)")
@@ -363,7 +376,10 @@ pub fn write_file_manager_integrations(
         for entry in rd.flatten() {
             let p = entry.path();
             if let Some(name) = p.file_name().and_then(|s| s.to_str()) {
-                let is_nectarlink = name.ends_with("(Linktou)") || name.contains("(Linktou ");
+                let is_nectarlink = name.ends_with("(Linktou)")
+                    || name.contains("(Linktou ")
+                    || name.ends_with("(NectarLink)")
+                    || name.contains("(NectarLink ");
                 if is_nectarlink && !desired_nautilus.contains(name) {
                     let _ = std::fs::remove_file(&p);
                 }
@@ -517,6 +533,30 @@ mod tests {
         write(&path, &Shortcut { arguments: "--send-to def".into(), ..shortcut }).unwrap();
         assert_eq!(arguments(&path).as_deref(), Some("--send-to def"));
         assert_eq!(arguments(&dir.path().join("missing.lnk")), None);
+    }
+
+    #[test]
+    fn legacy_nectarlink_shortcuts_still_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Pixel 9.lnk");
+        std::fs::write(
+            &path,
+            "[Desktop Entry]\n\
+             Type=Application\n\
+             Name=Linktou\n\
+             X-NectarLink-Target=/usr/bin/nectarlink-desktop\n\
+             X-NectarLink-Args=--send-to pixel9\n\
+             X-NectarLink-Comment=Send to Pixel 9\n",
+        )
+        .unwrap();
+        assert_eq!(target(&path).as_deref(), Some(std::path::Path::new("/usr/bin/nectarlink-desktop")));
+        assert_eq!(arguments(&path).as_deref(), Some("--send-to pixel9"));
+        // Writing the same shortcut upgrades it to the new keys.
+        let sc = read_shortcut(&path).unwrap();
+        write(&path, &sc).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("X-Linktou-Target="));
+        assert!(!text.contains("X-NectarLink-"));
     }
 
     #[test]

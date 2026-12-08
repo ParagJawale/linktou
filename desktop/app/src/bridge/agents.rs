@@ -351,7 +351,7 @@ mod tests {
 
     fn place() -> Place {
         Place {
-            exe: r"C:\Program Files\Linktou\nectarlink-agent.exe".into(),
+            exe: r"C:\Program Files\Nectarlink\nectarlink-agent.exe".into(),
             token_file: r"C:\Users\me\AppData\Roaming\NectarLink\agents\my-agent.token".into(),
             port: 51234,
             app_dir: None,
@@ -361,12 +361,10 @@ mod tests {
     #[test]
     fn the_prompt_names_the_command_and_agent_and_never_a_token() {
         let text = prompt_for(&place(), "my-agent").unwrap();
-        assert!(text.contains(r#"command: C:\Program Files\Linktou\nectarlink-agent.exe"#));
-        assert!(
-            text.contains(
-                r#""C:\Program Files\Linktou\nectarlink-agent.exe" do devices.list --agent my-agent"#
-            )
-        );
+        assert!(text.contains(r#"command: C:\Program Files\Nectarlink\nectarlink-agent.exe"#));
+        assert!(text.contains(
+            r#""C:\Program Files\Nectarlink\nectarlink-agent.exe" do devices.list --agent my-agent"#
+        ));
         assert!(text.contains(r#"["mcp", "--agent", "my-agent"]"#));
         assert!(!text.contains(".token"), "not even where the token is");
         assert!(!text.contains("NECTARLINK_APP_DIR"));

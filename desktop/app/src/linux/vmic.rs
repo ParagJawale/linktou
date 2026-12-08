@@ -10,6 +10,11 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
+/// Renamed from the NectarLink names (`NectarLink_Virtual_Mic`,
+/// `NectarLink Phone Microphone`) as part of the Linktou rebrand, the same
+/// device-rename set as the webcam. Existing users must reselect the
+/// microphone in OBS / Discord / Zoom after upgrading; the old name will
+/// simply stop appearing.
 pub const SOURCE_NAME: &str = "Linktou_Virtual_Mic";
 pub const DEFAULT_DESCRIPTION: &str = "Linktou Phone Microphone";
 const FIFO_FILENAME: &str = "nectarlink-vmic.pcm";
@@ -187,8 +192,9 @@ pub fn mono_to_stereo_s16le(mono_pcm: &[u8]) -> Vec<u8> {
 }
 
 /// Extracts module IDs from `pactl list modules short` output that belong to a
-/// NectarLink `module-pipe-source` instance (including legacy `/tmp/nectarlink-vmic.pcm`
-/// or `NectarLink_Phone_Microphone` modules).
+/// Linktou `module-pipe-source` instance, including legacy NectarLink ones
+/// (`/tmp/nectarlink-vmic.pcm`, `NectarLink_Phone_Microphone` or
+/// `NectarLink_Virtual_Mic`), so an upgrade unloads the old modules too.
 pub fn parse_stale_pipe_source_modules(pactl_short: &str) -> Vec<u32> {
     let mut ids = Vec::new();
     for line in pactl_short.lines() {
@@ -198,6 +204,8 @@ pub fn parse_stale_pipe_source_modules(pactl_short: &str) -> Vec<u32> {
         }
         if (trimmed.contains(SOURCE_NAME)
             || trimmed.contains("Linktou_Phone_Microphone")
+            || trimmed.contains("NectarLink_Phone_Microphone")
+            || trimmed.contains("NectarLink_Virtual_Mic")
             || trimmed.contains(FIFO_FILENAME))
             && let Some(id_str) = trimmed.split_whitespace().next()
             && let Ok(id) = id_str.parse::<u32>()
@@ -208,8 +216,9 @@ pub fn parse_stale_pipe_source_modules(pactl_short: &str) -> Vec<u32> {
     ids
 }
 
-/// Unloads any leftover NectarLink `module-pipe-source` modules in
-/// PulseAudio / PipeWire and removes any legacy `/tmp/nectarlink-vmic.pcm` FIFO.
+/// Unloads any leftover Linktou (or legacy NectarLink) `module-pipe-source`
+/// modules in PulseAudio / PipeWire and removes any legacy
+/// `/tmp/nectarlink-vmic.pcm` FIFO.
 pub fn cleanup_stale_sources() {
     if let Some(output) = super::run_cmd_timeout("pactl", &["list", "modules", "short"], PACTL_TIMEOUT)
         && output.status.success()
