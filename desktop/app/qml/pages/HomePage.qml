@@ -25,6 +25,20 @@ Item {
     property bool currentCanReceive: false
     signal pairRequested
 
+    // The Space layout: Devices / Notifications / Files / Clipboard tabs.
+    // Devices is the old Home content; the other three reuse the existing
+    // pages and models in place, so no feature logic changes here.
+    property string homeTab: "devices"
+    readonly property bool ringing: AppController.ringingDevices.includes(page.currentDeviceId)
+    readonly property var clipboardItems: {
+        try {
+            const items = JSON.parse(AppController.clipboardHistory)
+            return Array.isArray(items) ? items : []
+        } catch (e) {
+            return []
+        }
+    }
+
     readonly property var localsendPeers: {
         if (!AppController.localsendEnabled || !AppController.localsendPeersJson || AppController.localsendPeersJson.length === 0)
             return []
@@ -110,6 +124,26 @@ Item {
         }
     }
 
+    // Files tab: send to the device on screen (the DeviceHome tiles keep
+    // their own pickers; these are the tab's).
+    FileDialog {
+        id: pageFilesPicker
+        title: qsTr("Send to %1").arg(page.currentDeviceName)
+        fileMode: FileDialog.OpenFiles
+        onAccepted: {
+            if (page.currentDeviceId.length > 0 && selectedFiles.length > 0)
+                TransferList.send(page.currentDeviceId, selectedFiles.map(url => url.toString()))
+        }
+    }
+    FolderDialog {
+        id: pageFolderPicker
+        title: qsTr("Send a folder to %1").arg(page.currentDeviceName)
+        onAccepted: {
+            if (page.currentDeviceId.length > 0)
+                TransferList.send(page.currentDeviceId, [selectedFolder.toString()])
+        }
+    }
+
     visible: active
     readonly property bool resizing: Window.window && Window.window.resizing ? true : false
 
@@ -166,11 +200,76 @@ Item {
             y: Theme.contentPadding
             spacing: Theme.gutter
 
+            // ---- Linktou header: lockup, Ping my phone, the four tabs ----
+            Item {
+                width: column.width
+                height: Math.max(brandRow.height, pingBtn.height)
+                Row {
+                    id: brandRow
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 12
+                    BrandMark {
+                        width: 40; height: 40
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                    Column {
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 0
+                        Txt {
+                            text: "linktou"
+                            role: "displaySmall"
+                            size: 22
+                        }
+                        Txt {
+                            text: qsTr("Link to you.")
+                            role: "caption"
+                            muted: true
+                        }
+                    }
+                }
+                Button {
+                    id: pingBtn
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: DeviceList.count > 0 && page.currentDeviceId.length > 0
+                    iconPath: Icons.ring
+                    text: page.ringing ? qsTr("Stop ringing") : qsTr("Ping my phone")
+                    onClicked: AppController.ring(page.currentDeviceId, !page.ringing)
+                }
+            }
+
+            Segmented {
+                width: column.width
+                options: [
+                    { value: "devices", label: qsTr("Devices") },
+                    { value: "notifications", label: qsTr("Notifications") },
+                    { value: "files", label: qsTr("Files") },
+                    { value: "clipboard", label: qsTr("Clipboard") }
+                ]
+                value: page.homeTab
+                onPicked: (v) => page.homeTab = v
+            }
+
+            // Everything else in the old app, one tap away: the rail still
+            // lists them too, this is the Space layout's secondary nav.
+            Flow {
+                width: column.width
+                spacing: 4
+                Button { variant: "text"; size: "sm"; text: qsTr("Messages"); onClicked: AppController.currentPage = "messages" }
+                Button { variant: "text"; size: "sm"; text: qsTr("Calls"); onClicked: AppController.currentPage = "calls" }
+                Button { variant: "text"; size: "sm"; text: qsTr("Photos"); onClicked: AppController.currentPage = "photos" }
+                Button { variant: "text"; size: "sm"; text: qsTr("Apps"); onClicked: AppController.currentPage = "apps" }
+                Button { variant: "text"; size: "sm"; text: qsTr("Deck"); onClicked: AppController.currentPage = "deck" }
+                Button { variant: "text"; size: "sm"; text: qsTr("Guide"); onClicked: AppController.currentPage = "guide" }
+                Button { variant: "text"; size: "sm"; text: qsTr("Settings"); onClicked: AppController.currentPage = "settings" }
+            }
+
             // Gentle "What's new" banner for returning or upgraded users.
             Card {
                 id: whatsNewCard
                 width: column.width
-                visible: Preferences.walkthroughCompleted && !Preferences.whatsNewDismissed
+                visible: page.homeTab === "devices" && Preferences.walkthroughCompleted && !Preferences.whatsNewDismissed
                 padding: 16
                 Item {
                     width: parent.width
@@ -222,10 +321,13 @@ Item {
             }
 
             // A one-time invitation to try Hive, after the What's new card.
+            // Never shown in Linktou: the default theme is Linktou, and the
+            // invite still carries the old bee mark.
             Card {
                 id: hiveInvite
                 width: column.width
-                visible: Preferences.walkthroughCompleted && Preferences.whatsNewDismissed
+                visible: page.homeTab === "devices" && !Theme.linktou
+                         && Preferences.walkthroughCompleted && Preferences.whatsNewDismissed
                          && !Preferences.hiveInviteDismissed && !Theme.hive
                 padding: 14
                 Binding {
@@ -316,7 +418,7 @@ Item {
             // Card shown when no phone is paired yet (for example after skipping first-run setup).
             Card {
                 width: column.width
-                visible: DeviceList.count === 0
+                visible: page.homeTab === "devices" && DeviceList.count === 0
                 padding: 20
                 Item {
                     width: parent.width
@@ -374,7 +476,7 @@ Item {
             // Device switcher (only when no shell-wide device bar is shown).
             Row {
                 spacing: 8
-                visible: !page.externalDeviceBar && DeviceList.count > 1
+                visible: page.homeTab === "devices" && !page.externalDeviceBar && DeviceList.count > 1
                 Repeater {
                     model: DeviceList
                     delegate: Chip {
@@ -395,7 +497,7 @@ Item {
                 delegate: DeviceHome {
                     required property int index
                     required property string os
-                    visible: index === page.current && !page.isPc(kind, os)
+                    visible: page.homeTab === "devices" && index === page.current && !page.isPc(kind, os)
                     width: visible ? column.width : 0
                 }
             }
@@ -405,14 +507,51 @@ Item {
                 model: DeviceList
                 delegate: PcHome {
                     required property int index
-                    visible: index === page.current && page.isPc(kind, os)
+                    visible: page.homeTab === "devices" && index === page.current && page.isPc(kind, os)
                     width: visible ? column.width : 0
+                }
+            }
+
+            // ---- Files tab: send, and the transfers list ----
+            Card {
+                width: column.width
+                visible: page.homeTab === "files"
+                Column {
+                    width: parent.width
+                    spacing: 8
+                    Txt {
+                        width: parent.width
+                        role: "title"
+                        text: qsTr("Files")
+                    }
+                    Txt {
+                        width: parent.width
+                        role: "bodySmall"
+                        muted: true
+                        wrapMode: Text.WordWrap
+                        text: qsTr("Drop a file here and it lands on your phone — straight over Wi-Fi, no upload anywhere.")
+                    }
+                    Row {
+                        spacing: 8
+                        Button {
+                            iconPath: Icons.send
+                            text: qsTr("Send files")
+                            onClicked: pageFilesPicker.open()
+                        }
+                        Button {
+                            variant: "tonal"
+                            iconPath: Icons.folder
+                            text: qsTr("Send a folder")
+                            onClicked: pageFolderPicker.open()
+                        }
+                    }
                 }
             }
 
             Card {
                 width: column.width
-                visible: DeviceList.count === 0 && TransferList.count > 0
+                visible: (page.homeTab === "files")
+                         || (page.homeTab === "devices" && DeviceList.count === 0 && TransferList.count > 0)
                 Column {
                     width: parent.width
                     spacing: 8
@@ -437,6 +576,13 @@ Item {
                             onClicked: TransferList.clearFinished()
                         }
                     }
+                    Txt {
+                        width: parent.width
+                        visible: TransferList.count === 0
+                        role: "bodySmall"
+                        muted: true
+                        text: qsTr("No transfers yet. Send a file and it shows up here.")
+                    }
                     Column {
                         id: standaloneTransferList
                         width: parent.width
@@ -450,7 +596,129 @@ Item {
 
             LocalSendCard {
                 width: column.width
-                visible: DeviceList.count === 0 && AppController.localsendEnabled && page.localsendPeers.length > 0
+                visible: page.homeTab === "devices" && DeviceList.count === 0 && AppController.localsendEnabled && page.localsendPeers.length > 0
+            }
+
+            // ---- Notifications tab: the real Notifications page, hosted here ----
+            Loader {
+                width: column.width
+                visible: page.homeTab === "notifications"
+                active: page.homeTab === "notifications"
+                height: active ? Math.max(420, Math.min(640, homeFlick.height - 260)) : 0
+                source: "qrc:/qt/qml/app/nectarlink/qml/pages/NotificationsPage.qml"
+                onLoaded: {
+                    item.deviceId = Qt.binding(() => page.currentDeviceId)
+                    item.deviceName = Qt.binding(() => page.currentDeviceName)
+                    item.externalDeviceBar = true
+                    item.active = true
+                    if (item.pairRequested)
+                        item.pairRequested.connect(page.pairRequested)
+                }
+            }
+
+            // ---- Clipboard tab: the shared clipboard history, inline ----
+            Card {
+                width: column.width
+                visible: page.homeTab === "clipboard"
+                Column {
+                    width: parent.width
+                    spacing: 8
+                    Txt {
+                        width: parent.width
+                        role: "title"
+                        text: qsTr("Clipboard")
+                    }
+                    Txt {
+                        width: parent.width
+                        role: "bodySmall"
+                        muted: true
+                        wrapMode: Text.WordWrap
+                        text: qsTr("One clipboard across both devices. The latest copies, ready to paste anywhere.")
+                    }
+                    Txt {
+                        width: parent.width
+                        visible: page.clipboardItems.length === 0
+                        role: "bodySmall"
+                        muted: true
+                        text: qsTr("No shared clips yet.")
+                    }
+                    Column {
+                        width: parent.width
+                        spacing: 4
+                        Repeater {
+                            model: page.clipboardItems
+                            delegate: Item {
+                                id: tabClipRow
+                                required property var modelData
+                                width: parent.width
+                                height: Math.max(tabClipContent.height, tabClipActions.height) + 8
+                                readonly property string sourceLabel: modelData.incoming
+                                    ? (modelData.deviceName ? qsTr("From %1").arg(modelData.deviceName) : qsTr("From phone"))
+                                    : (modelData.deviceName ? qsTr("Sent to %1").arg(modelData.deviceName) : qsTr("From this PC"))
+                                Column {
+                                    id: tabClipContent
+                                    anchors.left: parent.left
+                                    anchors.right: tabClipActions.left
+                                    anchors.rightMargin: 8
+                                    y: 4
+                                    spacing: 2
+                                    Txt {
+                                        width: parent.width
+                                        role: "caption"
+                                        muted: true
+                                        elide: Text.ElideRight
+                                        text: [tabClipRow.sourceLabel, page.relativeTime(modelData.timestamp || 0)]
+                                              .filter(s => s.length > 0).join(" · ")
+                                    }
+                                    Txt {
+                                        width: parent.width
+                                        visible: modelData.kind === "text" && Boolean(modelData.text)
+                                        role: "bodySmall"
+                                        wrapMode: Text.Wrap
+                                        maximumLineCount: 2
+                                        elide: Text.ElideRight
+                                        text: modelData.text || ""
+                                    }
+                                    Txt {
+                                        width: parent.width
+                                        visible: modelData.kind === "image"
+                                        role: "bodySmall"
+                                        muted: true
+                                        text: qsTr("Image")
+                                    }
+                                }
+                                Row {
+                                    id: tabClipActions
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 4
+                                    IconButton {
+                                        visible: page.currentDeviceId.length > 0
+                                        iconPath: Icons.send
+                                        label: qsTr("Send to phone")
+                                        onClicked: AppController.sendClipboardHistory(page.currentDeviceId, tabClipRow.modelData.id)
+                                    }
+                                    IconButton {
+                                        iconPath: Icons.copy
+                                        label: qsTr("Copy")
+                                        onClicked: AppController.copyClipboardHistory(tabClipRow.modelData.id)
+                                    }
+                                    IconButton {
+                                        iconPath: Icons.trash
+                                        label: qsTr("Delete")
+                                        onClicked: AppController.deleteClipboardHistory(tabClipRow.modelData.id)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Button {
+                        variant: "text"
+                        size: "sm"
+                        text: qsTr("Open full history")
+                        onClicked: clipboardSheet.open()
+                    }
+                }
             }
         }
     }

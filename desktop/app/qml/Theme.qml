@@ -21,8 +21,12 @@ QtObject {
     // Windows' accent ({ light, dark }), or null elsewhere: Fluent then uses its own blue.
     readonly property var systemAccent: AppController.systemAccent !== ""
         ? JSON.parse(AppController.systemAccent) : null
-    readonly property bool dark: Preferences.colorMode === "dark"
-                                 || (Preferences.colorMode === "system" && AppController.systemDark)
+    // Linktou is the light paper design from the Space prototype, so it
+    // stays light even when Windows is in dark mode. The user can still
+    // pick Dark explicitly in Settings; only "system" is overridden.
+    readonly property bool dark: linktou ? Preferences.colorMode === "dark"
+        : (Preferences.colorMode === "dark"
+           || (Preferences.colorMode === "system" && AppController.systemDark))
     readonly property bool amoled: dark && Preferences.amoled && (graphite || Preferences.seed === "black")
     readonly property bool reduceMotion: AppController.reduceMotion
 
