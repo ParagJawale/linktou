@@ -15,7 +15,10 @@ const FILE_NAME: &str = "desktop-settings.json";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum Theme {
+    /// Linktou's own warm minimalist theme (cream paper, warm ink, one
+    /// burnt-orange accent), the default for new installs.
     #[default]
+    Linktou,
     Bloom,
     /// Honey on charcoal or wax, with the living comb.
     Hive,
@@ -29,6 +32,7 @@ impl Theme {
     /// The name QML and the settings file use.
     pub fn name(self) -> &'static str {
         match self {
+            Theme::Linktou => "linktou",
             Theme::Bloom => "bloom",
             Theme::Hive => "hive",
             Theme::Glass => "glass",
@@ -37,14 +41,16 @@ impl Theme {
         }
     }
 
-    /// A theme by name; anything unknown is Bloom, the default.
+    /// A theme by name; anything unknown is Linktou, the default.
     pub fn parse(name: &str) -> Theme {
         match name.trim().to_ascii_lowercase().as_str() {
+            "linktou" => Theme::Linktou,
             "hive" => Theme::Hive,
             "graphite" => Theme::Graphite,
             "glass" | "blurry" => Theme::Glass,
             "fluent" => Theme::Fluent,
-            _ => Theme::Bloom,
+            "bloom" => Theme::Bloom,
+            _ => Theme::Linktou,
         }
     }
 }
@@ -1954,12 +1960,13 @@ mod tests {
 
     #[test]
     fn every_theme_keeps_its_name() {
-        for theme in [Theme::Bloom, Theme::Hive, Theme::Glass, Theme::Graphite, Theme::Fluent] {
+        for theme in [Theme::Linktou, Theme::Bloom, Theme::Hive, Theme::Glass, Theme::Graphite, Theme::Fluent]
+        {
             assert_eq!(Theme::parse(theme.name()), theme);
         }
         assert_eq!(Theme::parse("Fluent "), Theme::Fluent);
         assert_eq!(Theme::parse("blurry"), Theme::Glass);
-        assert_eq!(Theme::parse("unknown"), Theme::Bloom);
+        assert_eq!(Theme::parse("unknown"), Theme::Linktou);
     }
 
     #[test]
@@ -2529,7 +2536,7 @@ mod tests {
         }"#;
         fs::write(dir.path().join(FILE_NAME), unknown_enums).unwrap();
         let s = Settings::load(dir.path());
-        assert_eq!(s.theme, Theme::Bloom);
+        assert_eq!(s.theme, Theme::Linktou);
         assert_eq!(s.seed, "ultraviolet");
         assert_eq!(s.color_mode, ColorMode::System);
         assert_eq!(s.recordings_format, RecordingFormat::M4a);

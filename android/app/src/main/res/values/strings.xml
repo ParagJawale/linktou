@@ -260,6 +260,7 @@
     <string name="action_manage">Manage</string>
     <string name="action_app_info">App info</string>
     <string name="theme_hive">Hive</string>
+    <string name="theme_linktou">Linktou</string>
     <string name="hive_invite_title">Try Hive, the new theme</string>
     <string name="hive_invite_text">Honey on charcoal or warm wax, with a living honeycomb behind the app. Change it any time in Settings.</string>
     <string name="hive_invite_try">Try Hive</string>

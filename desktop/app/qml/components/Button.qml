@@ -48,7 +48,7 @@ FocusScope {
         if (variant === "tonal")
             return Theme.glass ? Theme.surfaceContent : Theme.secondaryContainerContent
         if (variant === "text")
-            return Theme.graphite ? Theme.surfaceContent : Theme.primary
+            return Theme.graphite ? Theme.surfaceContent : (Theme.linktou ? Theme.link : Theme.primary)
         return Theme.surfaceContent
     }
 

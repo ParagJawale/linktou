@@ -3,14 +3,16 @@ pragma Singleton
 import QtQuick
 import app.nectarlink
 
-// The active theme: Bloom (Material You, seed presets, the default), Hive
-// (honey on charcoal or wax), Glass, Graphite (paper and slate), or Fluent
-// (Windows 11's own look), light or dark, resolved from Preferences and the system. Colors
+// The active theme: Linktou (warm minimalist, cream paper, the default),
+// Bloom (Material You, seed presets), Hive (honey on charcoal or wax),
+// Glass, Graphite (paper and slate), or Fluent (Windows 11's own look),
+// light or dark, resolved from Preferences and the system. Colors
 // come from Tokens (generated from docs/design/tokens.json); Material's
 // "onX" roles are named "xContent" because QML reserves the "on" prefix.
 QtObject {
     id: theme
 
+    readonly property bool linktou: Preferences.theme === "linktou"
     readonly property bool hive: Preferences.theme === "hive"
     readonly property bool graphite: Preferences.theme === "graphite"
     readonly property bool glass: Preferences.theme === "glass" || Preferences.theme === "blurry"
@@ -120,14 +122,16 @@ QtObject {
         : (seed === "phone" || seed.startsWith("phone:"))
           ? activePhoneSeed
           : (seed === "wallpaper" ? wallpaperSeed : bloomSeeds[seed])
-    readonly property var palette: hive
+    readonly property var palette: linktou
+        ? Tokens.data.themes.linktou.variants[dark ? "ink" : "paper"]
+        : hive
         ? Tokens.data.themes.hive.variants[dark ? "comb" : "wax"]
         : (graphite
             ? Tokens.data.themes.graphite.variants[dark ? "slate" : "paper"]
             : (fluent
                 ? Tokens.data.themes.fluent.variants[dark ? "dark" : "light"]
                 : seedColors[dark ? "dark" : "light"]))
-    readonly property var status: graphite || hive || fluent ? palette : Tokens.data.themes.bloom.status[dark ? "dark" : "light"]
+    readonly property var status: linktou || graphite || hive || fluent ? palette : Tokens.data.themes.bloom.status[dark ? "dark" : "light"]
 
     // ---- Color roles ----
     readonly property color primary: fluent && systemAccent ? systemAccent[dark ? "dark" : "light"] : palette.primary
@@ -135,7 +139,9 @@ QtObject {
     // The accent as the dark variant draws it, for surfaces that stay dark
     // in light mode (the Island's pill): the light variant's deep accent
     // barely shows on near-black.
-    readonly property var darkPalette: hive
+    readonly property var darkPalette: linktou
+        ? Tokens.data.themes.linktou.variants.ink
+        : hive
         ? Tokens.data.themes.hive.variants.comb
         : (graphite
             ? Tokens.data.themes.graphite.variants.slate
@@ -160,7 +166,11 @@ QtObject {
     readonly property color outline: palette.outline
     readonly property color outlineVariant: amoled ? "#22242C" : palette.outlineVariant
     // Success never gets its own (green) color: it uses the theme's ink.
-    readonly property color success: primary
+    // Linktou is the exception: teal is its success color, never green.
+    readonly property color success: linktou ? palette.success : primary
+    // Links and text buttons: teal in Linktou (orange is an action fill,
+    // white on it is 3.56:1, too low for small text), the primary elsewhere.
+    readonly property color link: linktou ? palette.link : primary
     readonly property color warning: status.warning
     readonly property color error: status.error
     readonly property color errorContent: status.onError
@@ -175,6 +185,7 @@ QtObject {
     // Fluent: WinUI's card fill over the page layer (CardBackgroundFillColorDefault).
     readonly property color cardColor: fluent
         ? (dark ? Qt.rgba(1, 1, 1, 0.051) : Qt.rgba(1, 1, 1, 0.70))
+        : linktou ? surfaceContainer
         : hive
         ? (function() {
             const c = Qt.tint(surfaceContainer, Qt.rgba(primaryContainer.r, primaryContainer.g, primaryContainer.b, dark ? 0.12 : 0.18))
@@ -197,6 +208,7 @@ QtObject {
     // Hive: a faint honey edge, like wax around a cell.
     readonly property color cardBorder: fluent
         ? (dark ? Qt.rgba(0, 0, 0, 0.10) : Qt.rgba(0, 0, 0, 0.059))
+        : linktou ? outlineVariant
         : hive
         ? Qt.rgba(primary.r, primary.g, primary.b, dark ? 0.14 : 0.16)
         : graphite ? outlineVariant
@@ -207,6 +219,7 @@ QtObject {
                 : (amoled ? "#1D1F27" : "transparent")))
     readonly property color tileColor: fluent
         ? (dark ? Qt.rgba(1, 1, 1, 0.061) : Qt.rgba(1, 1, 1, 0.70))
+        : linktou ? surfaceContainerHigh
         : hive
         ? Qt.tint(surfaceContainerHigh, Qt.rgba(primaryContainer.r, primaryContainer.g, primaryContainer.b, dark ? 0.14 : 0.20))
         : graphite ? "transparent"
@@ -224,6 +237,7 @@ QtObject {
                         Qt.rgba(primaryContainer.r, primaryContainer.g, primaryContainer.b, isPhoneSeed ? (dark ? 0.32 : 0.42) : (dark ? 0.18 : 0.24))
                     ))))
     readonly property color heroColor: fluent ? cardColor
+        : linktou ? surface
         : hive
         ? Qt.tint(surface, Qt.rgba(primaryContainer.r, primaryContainer.g, primaryContainer.b, dark ? 0.55 : 0.62))
         : graphite ? "transparent"
@@ -233,9 +247,10 @@ QtObject {
                 : (amoled ? "#090A0E" : surface),
             Qt.rgba(primaryContainer.r, primaryContainer.g, primaryContainer.b, glass ? (dark ? 0.30 : 0.38) : (artworkAmbientActive ? 0.52 : (amoled ? 0.32 : 0.68)))
         )
-    readonly property color heroContent: graphite || fluent ? surfaceContent : primaryContainerContent
+    readonly property color heroContent: graphite || fluent || linktou ? surfaceContent : primaryContainerContent
     // Hive's rail is the comb itself; Fluent's sits straight on Mica.
-    readonly property color railColor: graphite || hive || fluent ? "transparent"
+    // Linktou's sits straight on the cream paper.
+    readonly property color railColor: graphite || hive || fluent || linktou ? "transparent"
         : (glass
             ? Qt.rgba(surfaceLow.r, surfaceLow.g, surfaceLow.b, amoled ? 0.48 : (dark ? 0.28 : 0.42))
             : (artworkAmbientActive
@@ -247,9 +262,9 @@ QtObject {
                         Qt.rgba(primaryContainer.r, primaryContainer.g, primaryContainer.b, isPhoneSeed ? (dark ? 0.24 : 0.32) : (dark ? 0.14 : 0.18))
                     ))))
     readonly property color indicator: graphite ? surfaceContent
-        : (hive ? primaryContainer : (fluent ? subtleFillSecondary : secondaryContainer))
+        : (linktou ? primaryContainer : (hive ? primaryContainer : (fluent ? subtleFillSecondary : secondaryContainer)))
     readonly property color indicatorContent: graphite ? surface
-        : (hive ? primaryContainerContent : (fluent ? surfaceContent : secondaryContainerContent))
+        : (linktou ? primaryContainerContent : (hive ? primaryContainerContent : (fluent ? surfaceContent : secondaryContainerContent)))
 
     // ---- Fluent (WinUI 3) fills and strokes ----
     // Subtle fills: hover, selection and press on borderless things (nav items, list rows).
@@ -274,7 +289,8 @@ QtObject {
     readonly property color scrim: Qt.rgba(0, 0, 0, dark ? 0.5 : 0.32)
 
     // ---- Shape ----
-    readonly property var shape: graphite ? Tokens.data.themes.graphite.shape
+    readonly property var shape: linktou ? Tokens.data.themes.linktou.shape
+        : graphite ? Tokens.data.themes.graphite.shape
         : (hive ? Tokens.data.themes.hive.shape
             : (fluent ? Tokens.data.themes.fluent.shape : Tokens.data.themes.bloom.shape))
     readonly property int radiusXs: shape.xs
@@ -349,7 +365,8 @@ QtObject {
     readonly property string captionIconFont: _fontFamilies.indexOf("Segoe Fluent Icons") >= 0
         ? "Segoe Fluent Icons" : "Segoe MDL2 Assets"
     readonly property var typography: Tokens.data.typography
-    readonly property var labelStyle: graphite ? Tokens.data.themes.graphite.label
+    readonly property var labelStyle: linktou ? Tokens.data.themes.linktou.label
+        : graphite ? Tokens.data.themes.graphite.label
         : (hive ? Tokens.data.themes.hive.label
             : (fluent ? Tokens.data.themes.fluent.label : Tokens.data.themes.bloom.label))
 

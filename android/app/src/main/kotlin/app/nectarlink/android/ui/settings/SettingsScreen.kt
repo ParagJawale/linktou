@@ -395,6 +395,7 @@ fun SettingsScreen(
                     Label(stringResource(R.string.settings_theme))
                     Choice(
                         listOf(
+                            "linktou" to stringResource(R.string.theme_linktou),
                             "hive" to stringResource(R.string.theme_hive),
                             "bloom" to stringResource(R.string.theme_bloom),
                             "glass" to "Glass",

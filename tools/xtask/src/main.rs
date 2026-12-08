@@ -117,6 +117,12 @@ fn validate(tokens: &Value) -> Result<()> {
         }
     }
     // Fixed-palette themes carry their own status colors.
+    // Linktou is deliberately NOT in this gate: its burnt-orange primary
+    // (#E65C00) is an action fill, and white on it is 3.56:1, below the
+    // 4.5:1 text gate (it passes 3:1 for UI components). Linktou small text
+    // uses ink or teal, never orange; see the linktou description in
+    // tokens.json. Its palettes are still shape-checked by kotlin_palette
+    // below, which requires every ROLES entry to be a #RRGGBB color.
     for theme in ["graphite", "hive", "fluent"] {
         let variants = themes
             .pointer(&format!("/{theme}/variants"))
@@ -330,6 +336,22 @@ fn render_kotlin(tokens: &Value) -> Result<String> {
     out.push(format!("    val hiveWax = {}", kotlin_palette(&hive["wax"], 4)?));
     out.push(String::new());
     out.push(format!("    val hiveComb = {}", kotlin_palette(&hive["comb"], 4)?));
+    out.push(String::new());
+    let linktou = tokens.pointer("/themes/linktou/variants").context("missing linktou variants")?;
+    out.push(format!("    val linktouPaper = {}", kotlin_palette(&linktou["paper"], 4)?));
+    out.push(String::new());
+    out.push(format!("    val linktouInk = {}", kotlin_palette(&linktou["ink"], 4)?));
+    out.push(String::new());
+    for (name, mode) in [("Paper", "paper"), ("Ink", "ink")] {
+        for key in ["warning", "error"] {
+            let hex = linktou
+                .pointer(&format!("/{mode}/{key}"))
+                .and_then(Value::as_str)
+                .context("missing linktou status")?;
+            let field = format!("linktou{name}{}", if key == "warning" { "Warning" } else { "Error" });
+            out.push(format!("    val {field} = {}", kotlin_color(hex)));
+        }
+    }
     out.push(String::new());
     for (name, mode) in [("Wax", "wax"), ("Comb", "comb")] {
         for key in ["warning", "error"] {

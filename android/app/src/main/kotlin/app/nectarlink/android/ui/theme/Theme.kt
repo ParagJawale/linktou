@@ -68,7 +68,7 @@ fun rememberReducedMotion(): Boolean {
 /** The user's look choices (see Preferences). */
 @androidx.compose.runtime.Immutable
 data class Appearance(
-    val theme: String = "graphite",
+    val theme: String = "linktou",
     val mode: String = "system",
     val seed: String = Tokens.DEFAULT_SEED,
     /** Bloom/Glass takes its colors from the wallpaper (Android 12+). */
@@ -364,8 +364,15 @@ private fun ColorScheme.toAmoledScheme(glass: Boolean): ColorScheme = copy(
     outlineVariant = if (glass) Color.White.copy(alpha = 0.12f) else Color(0xFF22252E),
 )
 
-/** Shapes from the tokens: Glass and Bloom are smoothly rounded, Hive a little firmer, Graphite crisp. */
-private fun shapes(graphite: Boolean, glass: Boolean, hive: Boolean) = when {
+/** Shapes from the tokens: Glass and Bloom are smoothly rounded, Hive a little firmer, Graphite crisp, Linktou 20px cards. */
+private fun shapes(graphite: Boolean, glass: Boolean, hive: Boolean, linktou: Boolean) = when {
+    linktou -> Shapes(
+        extraSmall = RoundedCornerShape(6.dp),
+        small = RoundedCornerShape(10.dp),
+        medium = RoundedCornerShape(16.dp),
+        large = RoundedCornerShape(20.dp),
+        extraLarge = RoundedCornerShape(24.dp),
+    )
     hive -> Shapes(
         extraSmall = RoundedCornerShape(6.dp),
         small = RoundedCornerShape(10.dp),
@@ -436,19 +443,25 @@ fun NectarlinkTheme(
     val glass = appearance.theme == "glass"
     // Hive keeps its own honey: no wallpaper, artwork or phone colors.
     val hive = appearance.theme == "hive"
+    // Linktou keeps its own warm paper: no wallpaper, artwork or phone colors.
+    val linktou = appearance.theme == "linktou"
     val isBlackSwatch = !appearance.dynamicColor && appearance.seed == "black"
     val amoledActive = dark && appearance.amoled && (graphite || isBlackSwatch)
     val error = when {
         hive -> if (dark) Tokens.hiveCombError else Tokens.hiveWaxError
+        linktou -> if (dark) Tokens.linktouInkError else Tokens.linktouPaperError
         else -> if (dark) Tokens.errorDark else Tokens.errorLight
     }
     val context = LocalContext.current
     // The settings alone pick the color source. Artwork applies only when the user turned
     // "Media artwork color" on; with nothing playing, it falls back to the wallpaper or preset.
-    val artworkSeed = if (!graphite && !hive && appearance.seed == "artwork") mediaSeedColor else null
-    val wallpaper = !graphite && !hive && appearance.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val artworkSeed = if (!graphite && !hive && !linktou && appearance.seed == "artwork") mediaSeedColor else null
+    val wallpaper = !graphite && !hive && !linktou && appearance.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val wallpaperSeed = rememberWallpaperSeed(enabled = wallpaper && artworkSeed == null)
     val baseScheme = when {
+        linktou -> remember(dark, error) {
+            (if (dark) Tokens.linktouInk else Tokens.linktouPaper).toScheme(dark, error)
+        }
         hive -> remember(dark, error) {
             (if (dark) Tokens.hiveComb else Tokens.hiveWax).toScheme(dark, error)
         }
@@ -492,7 +505,7 @@ fun NectarlinkTheme(
     }
     val assets = context.assets
     val fonts = remember(assets) { AppFonts(assets) }
-    val currentShapes = remember(graphite, glass, hive) { shapes(graphite, glass, hive) }
+    val currentShapes = remember(graphite, glass, hive, linktou) { shapes(graphite, glass, hive, linktou) }
     val currentTypography = remember(fonts, graphite) { typography(fonts, graphite) }
     CompositionLocalProvider(
         LocalAppFonts provides fonts,

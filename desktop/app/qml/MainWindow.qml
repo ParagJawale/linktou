@@ -479,8 +479,9 @@ NativeWindow {
     function openPairing() { pairingSheet.open() }
 
     // Window background: a tinted veil of the theme over Mica/Acrylic (so the
-    // theme's seed color is rich and clear), opaque otherwise.
-    readonly property color windowSurface: Theme.graphite || Theme.amoled || Theme.hive || Theme.fluent
+    // theme's seed color is rich and clear), opaque otherwise. Linktou sits
+    // straight on its cream paper, untinted.
+    readonly property color windowSurface: Theme.graphite || Theme.amoled || Theme.hive || Theme.fluent || Theme.linktou
         ? Theme.surface
         : Qt.tint(
             Theme.surface,

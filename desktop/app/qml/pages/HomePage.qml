@@ -609,7 +609,7 @@ Item {
                 }
                 radius: Theme.radiusXl
                 color: Theme.heroColor
-                border.width: (Theme.graphite || Theme.amoled) && !Theme.glass ? 1 : 0
+                border.width: (Theme.graphite || Theme.linktou || Theme.amoled) && !Theme.glass ? 1 : 0
                 border.color: Theme.outlineVariant
                 Behavior on color { ColorAnimation { duration: Theme.fadeNormal } }
 
@@ -3052,7 +3052,7 @@ Item {
             : (tile.accented && !Theme.graphite
                 ? Qt.tint(Theme.tileColor, Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, Theme.dark ? 0.14 : 0.10))
                 : Theme.tileColor)
-        border.width: Theme.focusVisible(tile) ? 2 : ((tile.accented || Theme.graphite) && !Theme.glass ? 1 : 0)
+        border.width: Theme.focusVisible(tile) ? 2 : ((tile.accented || Theme.graphite || Theme.linktou) && !Theme.glass ? 1 : 0)
         border.color: Theme.focusVisible(tile)
             ? Theme.primary
             : (tile.accented && !Theme.graphite
@@ -3182,7 +3182,7 @@ Item {
             anchors.fill: parent
             radius: Theme.radiusMd
             color: qbtn.fillColor
-            border.width: Theme.focusVisible(qbtn) ? 2 : (Theme.graphite || Theme.glass || (qbtn.active && !qbtn.available) ? 1 : 0)
+            border.width: Theme.focusVisible(qbtn) ? 2 : (Theme.graphite || Theme.linktou || Theme.glass || (qbtn.active && !qbtn.available) ? 1 : 0)
             border.color: Theme.focusVisible(qbtn) ? Theme.primary : (Theme.glass ? Theme.cardBorder : Theme.outlineVariant)
             opacity: qbtn.available || qbtn.active ? 1 : 0.55
             scale: qtap.pressed && qbtn.available ? Theme.pressScale : 1

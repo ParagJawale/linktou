@@ -292,6 +292,47 @@ object Tokens {
         outlineVariant = Color(0xFF34312D),
     )
 
+    val linktouPaper = Palette(
+        primary = Color(0xFFE65C00),
+        onPrimary = Color(0xFFFFFFFF),
+        primaryContainer = Color(0xFFFDE3D3),
+        onPrimaryContainer = Color(0xFF7A2E00),
+        secondaryContainer = Color(0xFFF0E9DC),
+        onSecondaryContainer = Color(0xFF1F1E1B),
+        surface = Color(0xFFFAF8F3),
+        surfaceContainerLow = Color(0xFFF5F1E8),
+        surfaceContainer = Color(0xFFF1ECE2),
+        surfaceContainerHigh = Color(0xFFEBE4D6),
+        surfaceContainerHighest = Color(0xFFE4DCCB),
+        onSurface = Color(0xFF1F1E1B),
+        onSurfaceVariant = Color(0xFF5E5A54),
+        outline = Color(0xFF8A8378),
+        outlineVariant = Color(0xFFDDD5C4),
+    )
+
+    val linktouInk = Palette(
+        primary = Color(0xFFF07A3D),
+        onPrimary = Color(0xFF1F1E1B),
+        primaryContainer = Color(0xFF5A2E12),
+        onPrimaryContainer = Color(0xFFFFD9C2),
+        secondaryContainer = Color(0xFF2E2B25),
+        onSecondaryContainer = Color(0xFFFAF8F3),
+        surface = Color(0xFF1F1E1B),
+        surfaceContainerLow = Color(0xFF1A1917),
+        surfaceContainer = Color(0xFF23211D),
+        surfaceContainerHigh = Color(0xFF2A2822),
+        surfaceContainerHighest = Color(0xFF322F28),
+        onSurface = Color(0xFFFAF8F3),
+        onSurfaceVariant = Color(0xFFB8B2A6),
+        outline = Color(0xFF8A8378),
+        outlineVariant = Color(0xFF3A372F),
+    )
+
+    val linktouPaperWarning = Color(0xFF8A5100)
+    val linktouPaperError = Color(0xFF9E2B25)
+    val linktouInkWarning = Color(0xFFF5D58A)
+    val linktouInkError = Color(0xFFF0A39C)
+
     val hiveWaxWarning = Color(0xFF7A4A00)
     val hiveWaxError = Color(0xFF9E2B25)
     val hiveCombWarning = Color(0xFFF5D58A)

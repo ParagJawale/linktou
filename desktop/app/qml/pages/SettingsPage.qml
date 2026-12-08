@@ -3182,6 +3182,7 @@ Item {
                             title: qsTr("Theme")
                             Segmented {
                                 options: [
+                                    { value: "linktou", label: qsTr("Linktou") },
                                     { value: "hive", label: qsTr("Hive") },
                                     { value: "bloom", label: qsTr("Bloom") },
                                     { value: "glass", label: qsTr("Glass") },
@@ -3295,12 +3296,12 @@ Item {
                                 onPicked: (value) => Preferences.textRendering = value
                             }
                         }
-                        // Hive's colors are fixed, and Fluent follows Windows' accent: no seed to pick.
-                        Divider { width: parent.width; visible: !Theme.graphite && !Theme.hive && !Theme.fluent }
+                        // Hive's colors are fixed, Linktou's are fixed, and Fluent follows Windows' accent: no seed to pick.
+                        Divider { width: parent.width; visible: !Theme.graphite && !Theme.hive && !Theme.fluent && !Theme.linktou }
                         ListRow {
                             id: colorRow
                             width: parent.width
-                            visible: !Theme.graphite && !Theme.hive && !Theme.fluent
+                            visible: !Theme.graphite && !Theme.hive && !Theme.fluent && !Theme.linktou
                             stackBelow: true
                             iconPath: Icons.colorSwatch
                             title: qsTr("Color")

@@ -35,7 +35,7 @@ pub mod qobject {
         #[qobject]
         #[qml_element]
         #[qml_singleton]
-        /// "bloom", "hive", "glass", "graphite" or "fluent".
+        /// "linktou", "bloom", "hive", "glass", "graphite" or "fluent".
         #[qproperty(QString, theme)]
         /// Bloom colors: "wallpaper", or a preset: "honey", "sage", "lavender"
         /// or "ocean".
