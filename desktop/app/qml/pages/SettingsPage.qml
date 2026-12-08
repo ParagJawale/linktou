@@ -3595,7 +3595,8 @@ Item {
                             id: appearanceBottomPair
                             readonly property bool showGraphiteAmoled: Theme.graphite && Theme.dark
                             // Fluent picks its backdrop in the row above.
-                            readonly property bool showMica: Qt.platform.os === "windows" && !Theme.fluent
+                            // Linktou sits straight on its cream paper, no Mica.
+                            readonly property bool showMica: Qt.platform.os === "windows" && !Theme.fluent && !Theme.linktou
                                 && !!Window.window && Window.window.systemBackdropSupported === true
                             visible: !Theme.hive && (showMica || showGraphiteAmoled)
                             width: parent.width

@@ -19,12 +19,11 @@ Item {
             width: 52; height: 52
             radius: Theme.radiusMd
             color: Theme.graphite ? Theme.surfaceContent : Theme.primary
-            Icon {
+            BrandMark {
                 anchors.centerIn: parent
-                width: 26; height: 26
-                path: Icons.mark
-                stroke: 2.4
-                color: Theme.graphite ? Theme.surface : Theme.primaryContent
+                width: 36; height: 36
+                arcColor: Theme.graphite ? Theme.surface : Theme.primaryContent
+                dotColor: Theme.graphite ? Theme.surface : "#1F1E1B"
             }
         }
         Column {

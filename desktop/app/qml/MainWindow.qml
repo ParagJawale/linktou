@@ -415,7 +415,7 @@ NativeWindow {
     // Fluent shows the backdrop picked for it (Mica unless changed), as WinUI apps do.
     readonly property bool wantBackdrop: Qt.platform.os === "windows" && systemBackdropSupported
         && (Theme.fluent ? Preferences.fluentBackdrop !== "none" : (Preferences.backdrop || Theme.glass))
-        && !Theme.amoled && !Theme.hive
+        && !Theme.amoled && !Theme.hive && !Theme.linktou
     property bool micaApplied: false
     property bool micaVisible: false
     backdrop: micaApplied
@@ -756,11 +756,13 @@ NativeWindow {
             width: 38; height: 38
             radius: Theme.radiusSm
             color: Theme.graphite ? Theme.surfaceContent : Theme.primary
-            Icon {
+            // The Linktou mark (shape B): the arc in the tile's content color,
+            // the dots in ink, so it reads on the orange tile.
+            BrandMark {
                 anchors.centerIn: parent
-                path: Icons.mark
-                stroke: 2.4
-                color: Theme.graphite ? Theme.surface : Theme.primaryContent
+                width: 26; height: 26
+                arcColor: Theme.graphite ? Theme.surface : Theme.primaryContent
+                dotColor: Theme.graphite ? Theme.surface : "#1F1E1B"
             }
         }
         Column {

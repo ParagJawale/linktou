@@ -29,6 +29,7 @@ const QML: &[&str] = &[
     "qml/components/AppsSheet.qml",
     "qml/components/Avatar.qml",
     "qml/components/Badge.qml",
+    "qml/components/BrandMark.qml",
     "qml/components/Button.qml",
     "qml/components/CallAudioTestCard.qml",
     "qml/components/CallCard.qml",

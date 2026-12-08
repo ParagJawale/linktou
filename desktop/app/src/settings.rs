@@ -1734,6 +1734,13 @@ impl Settings {
             self.settings_layout_offer = false;
         }
         self.fluent_backdrop = normalize_fluent_backdrop(&self.fluent_backdrop);
+        // Linktou is the light paper design: a stored "system" mode becomes
+        // Light for it, so a migrated install opens on cream paper even when
+        // Windows is dark. The user can still pick Dark in Settings, and
+        // other themes keep their System default.
+        if self.theme == Theme::Linktou && self.color_mode == ColorMode::System {
+            self.color_mode = ColorMode::Light;
+        }
         self.nectar_island_edge = normalize_island_edge(&self.nectar_island_edge);
         self.tray_left_click = normalize_tray_left_click(&self.tray_left_click);
         self.tray_middle_click = normalize_tray_middle_click(&self.tray_middle_click);
@@ -2538,7 +2545,9 @@ mod tests {
         let s = Settings::load(dir.path());
         assert_eq!(s.theme, Theme::Linktou);
         assert_eq!(s.seed, "ultraviolet");
-        assert_eq!(s.color_mode, ColorMode::System);
+        // Unknown theme falls back to Linktou, and Linktou migrates a
+        // "system" mode to Light (cream paper, not the dark ink variant).
+        assert_eq!(s.color_mode, ColorMode::Light);
         assert_eq!(s.recordings_format, RecordingFormat::M4a);
     }
 
