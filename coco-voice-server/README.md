@@ -8,15 +8,23 @@ Wire protocol: `../docs/protocol/coco-call.md`
 ## What it does
 
 - HTTP API for Coco (or any authorised caller) to trigger a call:
-  `POST /call/trigger` with `{text, source, tier, action_id?}`. The
-  phone rings; Pollar answers or declines. One active call at a time,
-  no auto-redial: a missed call stays missed.
+  `POST /call/trigger` with `{text, source, tier, action_id?,
+  audio_pcm_b64?}`. The phone rings; Pollar answers or declines.
+  One active call at a time, no auto-redial: a missed call stays
+  missed. `audio_pcm_b64` is optional pre-rendered trigger speech
+  (PCM s16le 16 kHz mono, max 15 s), held in memory for that one
+  call, played on answer instead of the local TTS tone, and cleared
+  on answer/end/missed/declined. This is how Coco's real voice
+  (rendered on the VM, never a substitute TTS) reaches the call.
+  `ring.py` is the helper Coco uses: it renders, converts, and
+  triggers over SSH so the server token never leaves the VPS.
 - TCP voice sessions with the Linktou Android app: PCM s16le 16 kHz
   mono, the same framing as `call.audio`.
-- Voice pipeline (Jarvis plan): VAD → faster-whisper STT → Coco brain
-  → Piper/Kokoro TTS → PCM. STT/TTS are optional: without the packages
-  the server runs with NullStt/NullTts so the whole call flow can be
-  tested. The real brain is Muse: the trigger caller supplies the update
+- Voice pipeline: pre-rendered trigger speech (above) is live.
+  Follow-up turns still use local STT/TTS adapters; in production
+  those are NullStt/NullTts (tone only, no transcript), because a
+  substitute TTS voice is not Coco's voice. Real follow-up speech
+  and STT are phase 2. The real brain is Muse: the trigger caller supplies the update
   text, and an optional `COCO_BRAIN_URL` webhook answers follow-up turns.
 - Permission tiers 0–3 enforced in code. A voice "allow" covers only
   the one pending action just asked about. Tier 3 is never executed by

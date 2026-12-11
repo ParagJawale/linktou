@@ -7,6 +7,7 @@ speak -> transcript -> voice_allow -> end, plus the tier rules and the
 push-to-talk flow.
 """
 
+import base64
 import json
 import os
 import socket
@@ -48,6 +49,7 @@ class Phone:
         self.sock.settimeout(5)
         self.buf = b""
         self.received = []
+        self.pcm = bytearray()
         self._reader = threading.Thread(target=self._read_loop, daemon=True)
 
     def _read_exact(self, n):
@@ -66,6 +68,8 @@ class Phone:
                 payload = self._read_exact(length)
                 if kind == 0x01:
                     self.received.append(json.loads(payload.decode()))
+                elif kind == 0x02:
+                    self.pcm += payload
         except Exception:
             pass
 
@@ -97,6 +101,14 @@ class Phone:
                     return msg
             time.sleep(0.02)
         return None
+
+    def wait_pcm(self, n, timeout=5.0):
+        end = time.time() + timeout
+        while time.time() < end:
+            if len(self.pcm) >= n:
+                return bytes(self.pcm[:n])
+            time.sleep(0.02)
+        return bytes(self.pcm)
 
     def close(self):
         # shutdown first: close() alone is deferred while the reader
@@ -194,6 +206,55 @@ class ServerTest(unittest.TestCase):
         phone.send_json({"t": "end", "call_id": call_id, "reason": "done"})
         self.assertIsNotNone(phone.wait_for("end"))
         phone.close()
+
+    def test_trigger_with_prerendered_audio_plays_exact_pcm(self):
+        phone = Phone(); phone.start()
+        self.assertIsNotNone(phone.wait_for("hello_ok"))
+        # Distinctive non-tone pattern, exact frame multiple.
+        pcm = bytes((i * 37) % 251 for i in range(640 * 3))
+        status, body = http("POST", "/call/trigger", {
+            "text": "Urgent test in my real voice.", "source": "test",
+            "audio_pcm_b64": base64.b64encode(pcm).decode()})
+        self.assertEqual(status, 202)
+        call_id = body["call_id"]
+        self.assertIsNotNone(phone.wait_for_call("ring", call_id))
+        phone.send_json({"t": "answer", "call_id": call_id})
+        self.assertIsNotNone(phone.wait_for("call_started"))
+        self.assertIsNotNone(phone.wait_for("speaking"))
+        self.assertEqual(phone.wait_pcm(len(pcm)), pcm)
+        phone.send_json({"t": "end", "call_id": call_id, "reason": "done"})
+        self.assertIsNotNone(phone.wait_for("end"))
+        phone.close()
+
+    def test_trigger_without_audio_tone_fallback(self):
+        phone = Phone(); phone.start()
+        self.assertIsNotNone(phone.wait_for("hello_ok"))
+        status, body = http("POST", "/call/trigger",
+                            {"text": "Tone fallback test.", "source": "test"})
+        self.assertEqual(status, 202)
+        call_id = body["call_id"]
+        self.assertIsNotNone(phone.wait_for_call("ring", call_id))
+        phone.send_json({"t": "answer", "call_id": call_id})
+        self.assertIsNotNone(phone.wait_for("call_started"))
+        got = phone.wait_pcm(640)
+        self.assertGreaterEqual(len(got), 640)  # NullTts tone frames
+        phone.send_json({"t": "end", "call_id": call_id, "reason": "done"})
+        phone.close()
+
+    def test_trigger_audio_validation_and_auth(self):
+        oversize = base64.b64encode(b"\x00" * (16000 * 2 * 15 + 2)).decode()
+        status, body = http("POST", "/call/trigger", {
+            "text": "too long", "audio_pcm_b64": oversize})
+        self.assertEqual(status, 413)
+        self.assertEqual(body["error"]["code"], "AUDIO_TOO_LARGE")
+        status, _ = http("POST", "/call/trigger", {
+            "text": "bad b64", "audio_pcm_b64": "!!!not-base64!!!"})
+        self.assertEqual(status, 400)
+        status, _ = http("POST", "/call/trigger", {
+            "text": "no auth",
+            "audio_pcm_b64": base64.b64encode(b"\x00\x00" * 320).decode()},
+            token=None)
+        self.assertEqual(status, 401)
 
     def test_decline_and_missed(self):
         phone = Phone()

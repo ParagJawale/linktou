@@ -35,6 +35,8 @@ PC next to bridge.js. Do not deploy without the token set.
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
 import hashlib
 import hmac
 import json
@@ -72,6 +74,11 @@ NO_REPLY_SECONDS = 30          # bike-mode rule: no reply, stop talking
 SILENCE_END_SECONDS = 1.2      # silence after speech ends a turn
 CALL_REPLY_MAX_WORDS = 25      # keep a call reply under ~10 seconds
 ONE_CALL_AT_A_TIME = True
+# Pre-rendered trigger speech (Coco's real voice, rendered on the VM
+# before ringing): PCM s16le 16 kHz mono held in memory for one call.
+# 15 s cap keeps the base64 body inside the 1 MB JSON read limit.
+MAX_TRIGGER_AUDIO_SECONDS = 15
+MAX_TRIGGER_AUDIO_BYTES = SAMPLE_RATE * 2 * MAX_TRIGGER_AUDIO_SECONDS
 
 # Pairing: a 6-digit code, minted by an authenticated caller, exchanged
 # once by the phone for the real token. Single active code, short life,
@@ -449,7 +456,7 @@ class Brain:
 
 class CallRecord:
     def __init__(self, text: str, source: str, tier: int, action_id: str | None,
-                 callback_url: str = "") -> None:
+                 callback_url: str = "", audio_pcm: bytes | None = None) -> None:
         self.call_id = uuid.uuid4().hex[:12]
         self.text = text
         self.source = source
@@ -464,6 +471,9 @@ class CallRecord:
         self.transcript: list[str] = []
         self.voice_allow: dict | None = None
         self.spoken_text: str | None = None
+        # Pre-rendered trigger speech, memory only, cleared when the
+        # call ends / is missed / declined. Never logged or persisted.
+        self.audio_pcm: bytes | None = audio_pcm
 
     def public(self) -> dict:
         return {
@@ -491,7 +501,8 @@ class Registry:
             return self.phone is not None and self.phone.alive
 
     def trigger(self, text: str, source: str, tier: int,
-                action_id: str | None, callback_url: str) -> tuple[CallRecord | None, str]:
+                action_id: str | None, callback_url: str,
+                audio_pcm: bytes | None = None) -> tuple[CallRecord | None, str]:
         # A stale pending ring must never block (or later ring): expire first.
         self.expire_rings()
         with self.lock:
@@ -499,7 +510,7 @@ class Registry:
                 return None, "BUSY"
             if self.pending_ring is not None:
                 return None, "BUSY"
-            call = CallRecord(text, source, tier, action_id, callback_url)
+            call = CallRecord(text, source, tier, action_id, callback_url, audio_pcm)
             self.calls[call.call_id] = call
             self.pending_ring = call
             phone = self.phone if (self.phone is not None and self.phone.alive) else None
@@ -537,6 +548,7 @@ class Registry:
             if call.state in ("ended", "declined", "missed"):
                 return call
             call.state = "ended" if call.state == "active" else reason
+            call.audio_pcm = None
             call.ended_at = time.time()
             call.end_reason = reason
             if self.active_id == call_id:
@@ -562,6 +574,7 @@ class Registry:
             if pending and pending.state == "ringing" \
                     and now - pending.created_at > RING_TIMEOUT_SECONDS:
                 pending.state = "missed"
+                pending.audio_pcm = None
                 pending.ended_at = now
                 pending.end_reason = "missed"
                 self.pending_ring = None
@@ -652,18 +665,24 @@ class PhoneConnection:
         self.send({"t": "ring", "call_id": call.call_id, "text": call.text,
                    "source": call.source, "tier": call.tier})
 
-    def speak(self, text: str) -> None:
-        """Speak one short reply: truncated for calls, then PCM frames."""
+    def speak(self, text: str, pcm: bytes | None = None) -> None:
+        """Speak one short reply: truncated for calls, then PCM frames.
+
+        With pcm supplied (pre-rendered trigger speech in Coco's real
+        voice) those exact frames are played; without it the local TTS
+        engine is used, which in production is the null tone fallback.
+        """
         short = truncate_reply(text) if self.call else text
         self.send({"t": "speaking", "text": short})
         # Config first, same shape as the call.audio config packet.
         self.send({"t": "audio_config", "codec": "pcm_s16le", "rate": 16000,
                    "channels": 1})
-        try:
-            pcm = TTS.speak(short)
-        except Exception as exc:  # noqa: BLE001 - TTS is best-effort
-            log("tts_failed", reason=str(exc)[:120])
-            return
+        if pcm is None:
+            try:
+                pcm = TTS.speak(short)
+            except Exception as exc:  # noqa: BLE001 - TTS is best-effort
+                log("tts_failed", reason=str(exc)[:120])
+                return
         self.send_pcm(pcm)
 
     def run_turn(self, pcm: bytes, call: CallRecord) -> None:
@@ -831,7 +850,8 @@ class PhoneConnection:
             self.send({"t": "call_started", "call_id": call.call_id, "mode": "call"})
             log("call_answered", call_id=call.call_id, source=call.source)
             call.spoken_text = call.text
-            self.speak(call.text)
+            audio_pcm, call.audio_pcm = call.audio_pcm, None
+            self.speak(call.text, pcm=audio_pcm)
         elif t == "decline":
             with REGISTRY.lock:
                 existing = REGISTRY.calls.get(str(msg.get("call_id", "")))
@@ -1037,14 +1057,39 @@ class Handler(BaseHTTPRequestHandler):
             except (TypeError, ValueError):
                 tier = 0
             action_id = body.get("action_id")
+            audio_pcm = None
+            raw_audio = body.get("audio_pcm_b64")
+            if raw_audio is not None:
+                if not isinstance(raw_audio, str):
+                    return self._json(400, {"ok": False, "error": {
+                        "code": "INVALID_ARGUMENTS",
+                        "message": "audio_pcm_b64 must be a base64 string"}})
+                # Reject oversize before decoding: base64 expands ~4/3.
+                if len(raw_audio) > (MAX_TRIGGER_AUDIO_BYTES * 4 // 3) + 4:
+                    return self._json(413, {"ok": False, "error": {
+                        "code": "AUDIO_TOO_LARGE",
+                        "message": f"audio exceeds {MAX_TRIGGER_AUDIO_SECONDS}s cap"}})
+                try:
+                    audio_pcm = base64.b64decode(raw_audio, validate=True)
+                except (binascii.Error, ValueError):
+                    return self._json(400, {"ok": False, "error": {
+                        "code": "INVALID_ARGUMENTS",
+                        "message": "audio_pcm_b64 is not valid base64"}})
+                if not audio_pcm or len(audio_pcm) % 2 or \
+                        len(audio_pcm) > MAX_TRIGGER_AUDIO_BYTES:
+                    return self._json(413, {"ok": False, "error": {
+                        "code": "AUDIO_TOO_LARGE",
+                        "message": f"audio exceeds {MAX_TRIGGER_AUDIO_SECONDS}s cap"}})
             call, state = REGISTRY.trigger(
                 text, source, tier,
                 str(action_id)[:128] if action_id else None,
-                str(body.get("callback_url", ""))[:512])
+                str(body.get("callback_url", ""))[:512],
+                audio_pcm=audio_pcm)
             if call is None:
                 return self._json(409, {"ok": False, "error": {"code": state,
                                                               "message": "a call is already active"}})
-            log("call_triggered", call_id=call.call_id, source=source, tier=tier)
+            log("call_triggered", call_id=call.call_id, source=source, tier=tier,
+                audio_seconds=round(len(audio_pcm) / (SAMPLE_RATE * 2), 2) if audio_pcm else 0)
             return self._json(202, {"ok": True, "call_id": call.call_id, "state": state})
         m = re.match(r"^/call/([0-9a-f]+)/end$", self.path)
         if m:
