@@ -31,43 +31,7 @@ SERVER = "http://100.64.242.105:53330"
 MAX_AUDIO_SECONDS = 15
 RENDER_DIR = Path.home() / "workspace" / "coco-call" / "renders"
 
-# Runs on the VPS: reads the trigger payload JSON from stdin, sources
-# the token from the env file (never prints it), POSTs the trigger,
-# then polls the call until a terminal state. Prints JSON lines.
-REMOTE = (
-    "import json,sys,time,urllib.request,urllib.error\n"
-    "tok=''\n"
-    "for line in open('/opt/coco-voice-server/coco-voice.env'):\n"
-    "    line=line.strip()\n"
-    "    if line.startswith('COCO_VOICE_TOKEN='):\n"
-    "        tok=line.split('=',1)[1].strip().strip(chr(34)).strip(chr(39))\n"
-    "payload=sys.stdin.read()\n"
-    "def req(method,path,data=None):\n"
-    "    r=urllib.request.Request('http://100.64.242.105:53330'+path,"
-    "data=data,method=method,headers={'Authorization':'Bearer '+tok,"
-    "'Content-Type':'application/json'})\n"
-    "    try:\n"
-    "        with urllib.request.urlopen(r,timeout=10) as resp:\n"
-    "            return resp.status,json.loads(resp.read())\n"
-    "    except urllib.error.HTTPError as e:\n"
-    "        return e.code,json.loads(e.read() or b'{}')\n"
-    "status,body=req('POST','/call/trigger',payload.encode())\n"
-    "print(json.dumps({'event':'trigger','status':status,'body':body}),flush=True)\n"
-    "if status not in (200,202) or not body.get('call_id'):\n"
-    "    sys.exit(1)\n"
-    "cid=body['call_id']; seen=''\n"
-    "for _ in range(60):\n"
-    "    time.sleep(2)\n"
-    "    s,b=req('GET','/call/'+cid)\n"
-    "    state=(b.get('call') or {}).get('state','')\n"
-    "    if state and state!=seen:\n"
-    "        seen=state\n"
-    "        print(json.dumps({'event':'state','state':state,'call':b.get('call')}),flush=True)\n"
-    "    if state in ('ended','missed','declined'):\n"
-    "        sys.exit(0 if state=='ended' else 2)\n"
-    "print(json.dumps({'event':'timeout','state':seen}),flush=True)\n"
-    "sys.exit(1)\n"
-)
+# Remote side is ring_remote.py deployed on the VPS; see that file.
 
 
 def render_pcm(text: str, language: str) -> bytes:
@@ -132,15 +96,43 @@ def main() -> int:
            "-o", "ProxyCommand=python3 "
                  + str(Path.home() / "workspace" / "vps-tunnel-proxy.py")
                  + " %h %p",
-           "-o", "ConnectTimeout=25", VPS, "python3", "-"]
-    # Script as -c argument, payload JSON on stdin.
-    ssh[-2:] = ["python3", "-c", REMOTE]
-    proc = subprocess.run(ssh, input=json.dumps(payload).encode(),
-                          capture_output=True, timeout=180)
-    sys.stdout.write(proc.stdout.decode())
-    if proc.stderr:
-        sys.stderr.write(proc.stderr.decode()[:500])
-    return proc.returncode
+           "-o", "ConnectTimeout=25",
+           "-o", "ServerAliveInterval=15",
+           "-o", "ServerAliveCountMax=4", VPS,
+           "python3", "/opt/coco-voice-server/ring_remote.py"]
+    # Remote script is a file on the VPS (ssh joins argv into a shell
+    # command, so a multiline -c script gets split by remote bash).
+    # Payload JSON goes on stdin, token stays on the VPS. Output is
+    # streamed line by line (capture_output buffered everything and
+    # the old 180 s timeout fired after the call had already ended,
+    # because the SSH tunnel did not close promptly). Overall budget:
+    # 60 s ring + speech + talkback, capped by the server call limit.
+    proc = subprocess.Popen(ssh, stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        proc.stdin.write(json.dumps(payload).encode())
+        proc.stdin.close()
+    except BrokenPipeError:
+        pass
+    deadline = time.time() + 330
+    try:
+        for line in proc.stdout:
+            sys.stdout.write(line.decode(errors="replace"))
+            sys.stdout.flush()
+            if time.time() > deadline:
+                proc.kill()
+                print(json.dumps({"event": "helper_timeout"}), flush=True)
+                return 1
+        return proc.wait(timeout=15)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        print(json.dumps({"event": "helper_timeout"}), flush=True)
+        return 1
+    finally:
+        if proc.stderr:
+            err = proc.stderr.read()
+            if err:
+                sys.stderr.write(err.decode(errors="replace")[:500])
 
 
 if __name__ == "__main__":

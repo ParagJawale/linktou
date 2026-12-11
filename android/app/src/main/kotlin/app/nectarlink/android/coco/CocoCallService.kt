@@ -12,7 +12,10 @@ import android.content.pm.ServiceInfo
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.speech.SpeechRecognizer
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -52,6 +55,10 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
     private var currentCallId: String? = null
     private var ringExpiryJob: Job? = null
     private var answerTimeoutJob: Job? = null
+    private var recognizer: CocoSpeechRecognizer? = null
+    private var listenJob: Job? = null
+    private var consecutiveListenErrors = 0
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onCreate() {
         super.onCreate()
@@ -156,6 +163,7 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
     }
 
     private fun stopBridge() {
+        stopListening()
         endCall(currentCallId, "done")
         client?.close()
         client = null
@@ -246,8 +254,17 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
         currentCallId = callId
         callStartMs = System.currentTimeMillis()
         val sess = CocoVoiceSession(this, client ?: return).also { session = it }
-        sess.startCapture()
-        CocoCallState.set(CocoCallUiState.InCall(callId, mode))
+        // Talkback: on-device SpeechRecognizer owns the microphone, so
+        // PCM capture does not run (both fighting for the mic breaks
+        // recognition). Playback starts now; listening starts when
+        // Coco's trigger speech finishes (speaking_end), with a
+        // fallback timer in case that message is ever lost.
+        sess.startPlayback()
+        consecutiveListenErrors = 0
+        CocoCallState.set(
+            CocoCallUiState.InCall(callId, mode, statusText = "Coco is speaking…"),
+        )
+        scheduleListening(delayMs = SPEECH_FALLBACK_MS)
         startForegroundQuiet(inCall = true)
         tickerJob?.cancel()
         tickerJob = scope.launch {
@@ -262,10 +279,22 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
     }
 
     override fun onSpeaking(text: String) {
+        // Coco is talking: do not listen over her.
+        stopListening(cancelScheduled = true)
         val state = CocoCallState.state.value
         if (state is CocoCallUiState.InCall) {
-            CocoCallState.set(state.copy(speakingText = text))
+            CocoCallState.set(
+                state.copy(speakingText = text, listening = false,
+                    statusText = "Coco is speaking…"),
+            )
         }
+        // Fallback if speaking_end is lost: listen after a generous
+        // window for a short spoken reply.
+        scheduleListening(delayMs = SPEECH_FALLBACK_MS)
+    }
+
+    override fun onSpeakingEnd() {
+        scheduleListening(delayMs = LISTEN_AFTER_SPEECH_MS)
     }
 
     override fun onTranscript(text: String, final: Boolean) {
@@ -303,6 +332,7 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
     }
 
     override fun onDisconnected() {
+        stopListening(cancelScheduled = true)
         client = null
         CocoCallState.setBridge(CocoBridgeStatus.Connecting)
         session?.stop()
@@ -323,6 +353,7 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
 
     private fun endCall(callId: String?, reason: String) {
         if (callId == null) return
+        stopListening(cancelScheduled = true)
         tickerJob?.cancel()
         ringExpiryJob?.cancel()
         answerTimeoutJob?.cancel()
@@ -332,6 +363,120 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
         currentCallId = null
         CocoCallState.set(CocoCallUiState.Ended(reason))
         startForegroundQuiet()
+    }
+
+    // ---- Talkback: on-device speech recognition ----
+
+    private fun scheduleListening(delayMs: Long) {
+        listenJob?.cancel()
+        listenJob = scope.launch {
+            delay(delayMs)
+            mainHandler.post { startListening() }
+        }
+    }
+
+    private fun startListening() {
+        val callId = currentCallId ?: return
+        val state = CocoCallState.state.value as? CocoCallUiState.InCall ?: return
+        if (state.muted) {
+            CocoCallState.set(state.copy(listening = false, statusText = "Muted"))
+            return
+        }
+        val language = CocoSettings(this).speechLanguage
+        val rec = recognizer ?: CocoSpeechRecognizer(
+            context = this,
+            onPartial = { partial -> onPartialTranscript(partial) },
+            onFinal = { text -> onFinalTranscript(callId, text, language) },
+            onError = { error -> onListenError(error) },
+        ).also { recognizer = it }
+        CocoCallState.set(
+            state.copy(listening = true, statusText = "Listening… speak now"),
+        )
+        rec.start(language)
+    }
+
+    private fun stopListening(cancelScheduled: Boolean = false) {
+        if (cancelScheduled) listenJob?.cancel()
+        recognizer?.stop()
+        val state = CocoCallState.state.value
+        if (state is CocoCallUiState.InCall && state.listening) {
+            CocoCallState.set(state.copy(listening = false))
+        }
+    }
+
+    private fun onPartialTranscript(partial: String) {
+        val state = CocoCallState.state.value
+        if (state is CocoCallUiState.InCall) {
+            CocoCallState.set(
+                state.copy(transcript = partial, listening = true,
+                    statusText = "Listening…"),
+            )
+        }
+    }
+
+    private fun onFinalTranscript(callId: String, text: String, language: String) {
+        if (currentCallId != callId) return
+        consecutiveListenErrors = 0
+        val clean = text.trim().take(MAX_TRANSCRIPT_CHARS)
+        if (clean.isEmpty()) {
+            onListenError(SpeechRecognizer.ERROR_NO_MATCH)
+            return
+        }
+        Log.i(TAG, "talkback transcript (${clean.length} chars, $language)")
+        client?.sendTranscript(callId, clean, language)
+        val state = CocoCallState.state.value
+        if (state is CocoCallUiState.InCall) {
+            CocoCallState.set(
+                state.copy(transcript = clean, listening = false,
+                    statusText = "Heard you. Coco is replying…"),
+            )
+        }
+        // Server reply arrives as speaking/speaking_end, which restarts
+        // listening. Fallback: listen again if no reply comes.
+        scheduleListening(delayMs = REPLY_FALLBACK_MS)
+    }
+
+    private fun onListenError(error: Int) {
+        if (currentCallId == null) return
+        val state = CocoCallState.state.value as? CocoCallUiState.InCall ?: return
+        consecutiveListenErrors += 1
+        val message = when (error) {
+            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+                "Microphone permission needed for talkback"
+            SpeechRecognizer.ERROR_NO_MATCH,
+            SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+                "Didn't catch that. Listening again…"
+            SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+            SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
+                "That speech language is not available on this phone"
+            SpeechRecognizer.ERROR_RECOGNIZER_BUSY ->
+                "Speech recogniser busy. Retrying…"
+            else -> "Talkback listening failed. Retrying…"
+        }
+        Log.w(TAG, "talkback recognizer error $error (x$consecutiveListenErrors)")
+        CocoCallState.set(state.copy(listening = false, statusText = message))
+        if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ||
+            error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
+            error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE
+        ) return // user action needed; Talk button retries manually
+        if (consecutiveListenErrors <= MAX_LISTEN_RETRIES) {
+            scheduleListening(delayMs = LISTEN_RETRY_MS)
+        } else {
+            val s2 = CocoCallState.state.value
+            if (s2 is CocoCallUiState.InCall) {
+                CocoCallState.set(
+                    s2.copy(listening = false,
+                        statusText = "Tap Talk to try listening again"),
+                )
+            }
+        }
+    }
+
+    /** Manual Talk button: reset error count and listen now. */
+    private fun talkNow() {
+        consecutiveListenErrors = 0
+        listenJob?.cancel()
+        mainHandler.post { startListening() }
     }
 
     // ---- Ringtone + notifications ----
@@ -413,6 +558,7 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
     }
 
     override fun onDestroy() {
+        stopListening(cancelScheduled = true)
         stopRingtone()
         session?.stop()
         client?.close()
@@ -428,6 +574,12 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
         private const val NOTIFICATION_ID = 31
         private const val NOTIFICATION_CALL_ID = 32
         private const val ANSWER_CONFIRM_TIMEOUT_MS = 5_000L
+        private const val LISTEN_AFTER_SPEECH_MS = 600L
+        private const val SPEECH_FALLBACK_MS = 16_000L
+        private const val REPLY_FALLBACK_MS = 10_000L
+        private const val LISTEN_RETRY_MS = 800L
+        private const val MAX_LISTEN_RETRIES = 6
+        private const val MAX_TRANSCRIPT_CHARS = 500
 
         @Volatile
         private var instance: CocoCallService? = null
@@ -470,17 +622,38 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
             }.onFailure { Log.e(TAG, "can't deliver Coco call action $action", it) }
         }
 
-        /** Mute / speaker are session-local; the call screen calls these. */
+        /** Mute / speaker / talk are session-local; call screen calls these. */
         fun setMuted(muted: Boolean) {
-            instance?.session?.setMuted(muted)
+            val svc = instance
+            svc?.session?.setMuted(muted)
+            if (muted) svc?.stopListening(cancelScheduled = true)
             val state = CocoCallState.state.value
-            if (state is CocoCallUiState.InCall) CocoCallState.set(state.copy(muted = muted))
+            if (state is CocoCallUiState.InCall) {
+                CocoCallState.set(
+                    state.copy(muted = muted, listening = if (muted) false else state.listening,
+                        statusText = if (muted) "Muted" else state.statusText),
+                )
+            }
+            if (!muted) svc?.talkNow()
         }
 
         fun setSpeaker(on: Boolean) {
-            instance?.session?.setSpeaker(on)
+            val actual = instance?.session?.setSpeaker(on) ?: false
             val state = CocoCallState.state.value
-            if (state is CocoCallUiState.InCall) CocoCallState.set(state.copy(speaker = on))
+            if (state is CocoCallUiState.InCall) {
+                CocoCallState.set(
+                    state.copy(
+                        speaker = actual,
+                        routeError = if (actual == on) "" else
+                            "Speaker routing failed on this phone",
+                        statusText = if (actual) "Speaker on" else "Earpiece",
+                    ),
+                )
+            }
+        }
+
+        fun talkNow() {
+            instance?.talkNow()
         }
     }
 }

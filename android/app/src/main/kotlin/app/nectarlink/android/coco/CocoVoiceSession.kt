@@ -4,11 +4,14 @@ package app.nectarlink.android.coco
 import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
+import android.os.Build
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +42,8 @@ class CocoVoiceSession(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var captureJob: Job? = null
     private var player: AudioTrack? = null
+    private var previousMode: Int? = null
+    private var focusRequest: AudioFocusRequest? = null
 
     private val _speaking = MutableStateFlow(false)
     /** True while Coco's voice is playing on this phone. */
@@ -55,6 +60,14 @@ class CocoVoiceSession(
     /** Starts playback. Idempotent; safe to call before any audio arrives. */
     fun startPlayback() {
         if (player != null) return
+        // Call audio routing: communication mode + focus first, earpiece
+        // by default. Speaker is an explicit communication-device switch
+        // (setSpeaker), not the deprecated isSpeakerphoneOn flag, which
+        // Android 14+ ignores for voice-communication streams.
+        if (previousMode == null) previousMode = audioManager.mode
+        audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+        requestAudioFocus()
+        routeTo(speakerOn = false)
         val min = AudioTrack.getMinBufferSize(
             CocoVoiceProtocol.SAMPLE_RATE,
             AudioFormat.CHANNEL_OUT_MONO,
@@ -142,12 +155,100 @@ class CocoVoiceSession(
 
     /**
      * Speaker on: Coco on the loudspeaker, for hands-free. Off: the
-     * earpiece, like a phone call. Uses the mode the call is already in.
+     * earpiece, like a phone call. Returns the route actually in
+     * effect, so the UI never claims speaker when routing failed.
+     * Android 12+: setCommunicationDevice(TYPE_BUILTIN_SPEAKER /
+     * TYPE_BUILTIN_EARPIECE); isSpeakerphoneOn is deprecated and
+     * ineffective on Android 14+ (the reported bug, sdk 35).
      */
-    fun setSpeaker(on: Boolean) {
-        speaker = on
+    fun setSpeaker(on: Boolean): Boolean {
         audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
-        audioManager.isSpeakerphoneOn = on
+        requestAudioFocus()
+        val actual = routeTo(on)
+        speaker = actual
+        Log.i(TAG, "speaker route requested=$on actual=$actual")
+        return actual
+    }
+
+    /** Route call audio; returns true when loudspeaker is in effect. */
+    private fun routeTo(speakerOn: Boolean): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val wantedType = if (speakerOn) {
+                AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+            } else {
+                AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+            }
+            val device = runCatching { audioManager.availableCommunicationDevices }
+                .getOrDefault(emptyList())
+                .firstOrNull { it.type == wantedType }
+            if (device != null) {
+                val ok = runCatching { audioManager.setCommunicationDevice(device) }
+                    .getOrDefault(false)
+                val current = runCatching { audioManager.communicationDevice }.getOrNull()
+                if (ok && current?.type == wantedType) return speakerOn
+                Log.w(TAG, "setCommunicationDevice type=$wantedType ok=$ok current=${current?.type}")
+            } else {
+                Log.w(TAG, "no communication device of type $wantedType")
+            }
+            if (!speakerOn) {
+                // Earpiece fallback: clearing the explicit device returns
+                // to the platform default, which is the earpiece.
+                runCatching { audioManager.clearCommunicationDevice() }
+                val current = runCatching { audioManager.communicationDevice }.getOrNull()
+                if (current == null ||
+                    current.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+                ) return false
+            }
+            // Last resort on modern Android too; harmless if ignored.
+            @Suppress("DEPRECATION")
+            runCatching { audioManager.isSpeakerphoneOn = speakerOn }
+            @Suppress("DEPRECATION")
+            return audioManager.isSpeakerphoneOn
+        }
+        @Suppress("DEPRECATION")
+        audioManager.isSpeakerphoneOn = speakerOn
+        @Suppress("DEPRECATION")
+        return audioManager.isSpeakerphoneOn
+    }
+
+    private fun requestAudioFocus() {
+        if (focusRequest != null) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build(),
+                )
+                .setAcceptsDelayedFocusGain(false)
+                .build()
+            val result = runCatching { audioManager.requestAudioFocus(request) }
+                .getOrDefault(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+            if (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                focusRequest = request
+            } else {
+                Log.w(TAG, "audio focus not granted: $result")
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            runCatching {
+                audioManager.requestAudioFocus(
+                    null, AudioManager.STREAM_VOICE_CALL, AudioManager.AUDIOFOCUS_GAIN,
+                )
+            }
+        }
+    }
+
+    private fun abandonAudioFocus() {
+        val request = focusRequest
+        focusRequest = null
+        if (request != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching { audioManager.abandonAudioFocusRequest(request) }
+        } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            @Suppress("DEPRECATION")
+            runCatching { audioManager.abandonAudioFocus(null) }
+        }
     }
 
     fun stop() {
@@ -155,10 +256,15 @@ class CocoVoiceSession(
         runCatching { player?.stop() }
         runCatching { player?.release() }
         player = null
-        if (speaker) {
-            audioManager.isSpeakerphoneOn = false
-            speaker = false
+        speaker = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching { audioManager.clearCommunicationDevice() }
         }
+        @Suppress("DEPRECATION")
+        runCatching { audioManager.isSpeakerphoneOn = false }
+        abandonAudioFocus()
+        previousMode?.let { audioManager.mode = it }
+        previousMode = null
         scope.cancel()
     }
 

@@ -256,12 +256,38 @@ private fun InCallScreen(state: CocoCallUiState.InCall, onEnd: () -> Unit) {
             style = MaterialTheme.typography.bodyLarge,
         )
         Spacer(Modifier.height(16.dp))
+        if (state.speakingText.isNotEmpty()) {
+            Text(
+                text = state.speakingText,
+                style = MaterialTheme.typography.bodyLarge,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(12.dp))
+        }
+        if (state.transcript.isNotEmpty()) {
+            Text(
+                text = "You: ${state.transcript}",
+                style = MaterialTheme.typography.bodyLarge,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(12.dp))
+        }
         Text(
-            text = state.speakingText.ifEmpty { state.transcript },
-            style = MaterialTheme.typography.bodyLarge,
+            text = when {
+                state.routeError.isNotEmpty() -> state.routeError
+                state.listening -> stringResource(R.string.coco_listening)
+                state.statusText.isNotEmpty() -> state.statusText
+                else -> ""
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (state.routeError.isNotEmpty()) {
+                MaterialTheme.colorScheme.error
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
             textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(48.dp))
+        Spacer(Modifier.height(32.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             FilledTonalButton(onClick = { CocoCallService.setMuted(!state.muted) }) {
                 Text(stringResource(if (state.muted) R.string.coco_unmute else R.string.coco_mute))
@@ -270,7 +296,14 @@ private fun InCallScreen(state: CocoCallUiState.InCall, onEnd: () -> Unit) {
                 Text(stringResource(if (state.speaker) R.string.coco_earpiece else R.string.coco_speaker))
             }
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(16.dp))
+        FilledTonalButton(
+            onClick = { CocoCallService.talkNow() },
+            enabled = !state.listening && !state.muted,
+        ) {
+            Text(stringResource(R.string.coco_talk_now))
+        }
+        Spacer(Modifier.height(16.dp))
         Button(onClick = onEnd) {
             Text(stringResource(R.string.coco_end))
         }
@@ -407,6 +440,31 @@ private fun SetupScreen(
             enabled = !pairing,
             modifier = Modifier.fillMaxWidth(),
         )
+        Spacer(Modifier.height(24.dp))
+        // Talkback recognition language, saved immediately.
+        val settingsContext = androidx.compose.ui.platform.LocalContext.current
+        var speechLanguage by remember {
+            mutableStateOf(CocoSettings(settingsContext).speechLanguage)
+        }
+        Text(
+            text = stringResource(R.string.coco_speech_language),
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("en-IN" to "English", "hi-IN" to "Hindi", "mr-IN" to "Marathi")
+                .forEach { (tag, label) ->
+                    if (speechLanguage == tag) {
+                        Button(onClick = {}) { Text(label) }
+                    } else {
+                        FilledTonalButton(onClick = {
+                            speechLanguage = tag
+                            CocoSettings(settingsContext).speechLanguage = tag
+                        }) { Text(label) }
+                    }
+                }
+        }
         Spacer(Modifier.height(24.dp))
         Text(
             text = stringResource(R.string.coco_setup_pair_text),

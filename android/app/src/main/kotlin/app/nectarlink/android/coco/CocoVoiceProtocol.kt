@@ -35,12 +35,15 @@ object CocoVoiceProtocol {
     const val TALK_END = "talk_end"
     const val END = "end"
     const val AUDIO_CONFIG = "audio_config"
+    /** Phone -> server: on-device STT final transcript for the active call. */
+    const val TRANSCRIPT_UP = "transcript"
 
     // Message types, server -> phone.
     const val HELLO_OK = "hello_ok"
     const val RING = "ring"
     const val CALL_STARTED = "call_started"
     const val SPEAKING = "speaking"
+    const val SPEAKING_END = "speaking_end"
     const val TRANSCRIPT = "transcript"
     const val VOICE_ALLOW = "voice_allow"
     const val ERROR = "error"

@@ -20,6 +20,9 @@ sealed interface CocoCallUiState {
         val muted: Boolean = false,
         val speaker: Boolean = false,
         val seconds: Long = 0,
+        val listening: Boolean = false,
+        val statusText: String = "",
+        val routeError: String = "",
     ) : CocoCallUiState
     data class Ended(val reason: String) : CocoCallUiState
     data class NeedsSetup(val reason: String) : CocoCallUiState

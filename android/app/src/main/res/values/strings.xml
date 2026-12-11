@@ -527,10 +527,10 @@
     <string name="mic_request_text">Tap to start. It stays on until you or the PC stop it.</string>
     <string name="mic_request_start">Start</string>
     <string name="mic_request_card_text">It stays on until you or the PC stop it.</string>
+    <string name="mic_pc_toggle">Use this phone as a microphone</string>
     <!-- Coco call bridge. -->
     <string name="channel_coco_bridge">Coco call bridge</string>
     <string name="channel_coco_call">Coco calls</string>
-
     <string name="coco_bridge_title">Coco call bridge on</string>
     <string name="coco_bridge_text">Coco can call this phone with updates.</string>
     <string name="coco_bridge_stop">Stop</string>
@@ -569,8 +569,10 @@
     <string name="coco_bridge_connected">Connected. Coco can call this phone.</string>
     <string name="coco_bridge_connecting">Connecting to the Coco voice server...</string>
     <string name="coco_bridge_unreachable">Could not reach the voice server. The bridge keeps retrying; check the host and port in setup.</string>
+    <string name="coco_listening">Listening… speak now</string>
+    <string name="coco_talk_now">Talk</string>
+    <string name="coco_speech_language">Talkback language</string>
     <string name="coco_bridge_off">Coco call bridge is off. Save setup to turn it on.</string>
-    <string name="mic_pc_toggle">Use this phone as a microphone</string>
     <string name="mic_pc_toggle_hint">On by default. This PC can ask for the microphone. It only turns on when you tap Start.</string>
     <string name="channel_unlock_requests">Unlocking your PC</string>
     <string name="unlock_enroll_title">Let %1$s unlock with this phone?</string>

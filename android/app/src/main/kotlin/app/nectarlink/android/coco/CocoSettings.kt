@@ -24,6 +24,16 @@ class CocoSettings(context: Context) {
         get() = prefs.getInt(KEY_PORT, CocoVoiceProtocol.DEFAULT_PORT)
         set(value) { prefs.edit().putInt(KEY_PORT, value).apply() }
 
+    /** Talkback recognition language: en-IN, hi-IN or mr-IN. */
+    var speechLanguage: String
+        get() = prefs.getString(KEY_SPEECH_LANGUAGE, "en-IN")
+            ?.takeIf { it in SPEECH_LANGUAGES } ?: "en-IN"
+        set(value) {
+            if (value in SPEECH_LANGUAGES) {
+                prefs.edit().putString(KEY_SPEECH_LANGUAGE, value).apply()
+            }
+        }
+
     var token: String
         get() = prefs.getString(KEY_TOKEN, "") ?: ""
         set(value) { prefs.edit().putString(KEY_TOKEN, value).apply() }
@@ -38,6 +48,8 @@ class CocoSettings(context: Context) {
         private const val PREFS = "coco_voice"
         private const val KEY_HOST = "host"
         private const val KEY_PORT = "port"
+        private const val KEY_SPEECH_LANGUAGE = "speech_language"
+        val SPEECH_LANGUAGES = setOf("en-IN", "hi-IN", "mr-IN")
         private const val KEY_TOKEN = "token"
     }
 }

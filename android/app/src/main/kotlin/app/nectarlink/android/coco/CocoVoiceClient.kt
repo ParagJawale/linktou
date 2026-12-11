@@ -36,6 +36,7 @@ class CocoVoiceClient(
         fun onRing(ring: CocoVoiceProtocol.Ring)
         fun onCallStarted(callId: String, mode: String)
         fun onSpeaking(text: String)
+        fun onSpeakingEnd()
         fun onTranscript(text: String, final: Boolean)
         fun onVoiceAllow(actionId: String, transcript: String)
         fun onAudio(pcm: ByteArray)
@@ -136,6 +137,7 @@ class CocoVoiceClient(
                 msg.optString("call_id"), msg.optString("mode"),
             )
             CocoVoiceProtocol.SPEAKING -> listener.onSpeaking(msg.optString("text"))
+            CocoVoiceProtocol.SPEAKING_END -> listener.onSpeakingEnd()
             CocoVoiceProtocol.TRANSCRIPT -> listener.onTranscript(
                 msg.optString("text"), msg.optBoolean("final"),
             )
@@ -159,6 +161,16 @@ class CocoVoiceClient(
         put("call_id", callId)
         put("reason", reason)
     })
+
+    /** Final on-device STT transcript for the active call (talkback). */
+    fun sendTranscript(callId: String, text: String, language: String) =
+        sendJson(JSONObject().apply {
+            put("t", CocoVoiceProtocol.TRANSCRIPT_UP)
+            put("call_id", callId)
+            put("text", text)
+            put("language", language)
+            put("final", true)
+        })
 
     fun talkStart() = sendJson(JSONObject().apply { put("t", CocoVoiceProtocol.TALK_START) })
     fun talkEnd() = sendJson(JSONObject().apply { put("t", CocoVoiceProtocol.TALK_END) })

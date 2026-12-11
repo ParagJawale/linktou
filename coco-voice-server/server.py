@@ -396,18 +396,20 @@ TTS = None  # set in main()
 # The server never executes Tier 2/3 actions; it returns voice_allow.
 # ---------------------------------------------------------------------------
 
-ALLOW_WORDS = {"allow", "yes", "haan", "ha", "ok", "okay", "theek hai", "kar do", "yes do it"}
-DENY_WORDS = {"no", "nahi", "nahin", "don't", "dont", "ruk jao", "stop", "cancel"}
+ALLOW_WORDS = {"allow", "yes", "haan", "ha", "ok", "okay", "theek hai", "kar do", "yes do it",
+               "हाँ", "हो", "ठीक आहे", "चालेल", "कर दो"}
+DENY_WORDS = {"no", "nahi", "nahin", "don't", "dont", "ruk jao", "stop", "cancel",
+              "नहीं", "नको", "थांब", "बंद करा", "नाही"}
 
 
 def is_allow(text: str) -> bool:
     low = text.strip().lower()
-    return low in ALLOW_WORDS or low.startswith(("allow", "yes", "haan"))
+    return low in ALLOW_WORDS or low.startswith(("allow", "yes", "haan", "हाँ", "चालेल"))
 
 
 def is_deny(text: str) -> bool:
     low = text.strip().lower()
-    return low in DENY_WORDS or low.startswith(("no", "nahi", "nahin", "ruk"))
+    return low in DENY_WORDS or low.startswith(("no", "nahi", "nahin", "ruk", "नहीं", "नको", "थांब"))
 
 
 class Brain:
@@ -684,6 +686,10 @@ class PhoneConnection:
                 log("tts_failed", reason=str(exc)[:120])
                 return
         self.send_pcm(pcm)
+        # Phone starts talkback listening after this; duration lets it
+        # pace recognition after playback, not over Coco's voice.
+        self.send({"t": "speaking_end",
+                   "duration_seconds": round(len(pcm) / 32000, 3)})
 
     def run_turn(self, pcm: bytes, call: CallRecord) -> None:
         """One user utterance -> STT -> brain -> spoken reply. Returns the
@@ -789,7 +795,8 @@ class PhoneConnection:
                     msg = json.loads(payload.decode())
                 except Exception:  # noqa: BLE001
                     continue
-                self._control(msg, vad, utter)
+                if self._control(msg, vad, utter):
+                    last_heard = time.time()
                 if msg.get("t") in ("end", "decline"):
                     # Call over; session stays open for the next ring.
                     vad.reset()
@@ -835,9 +842,11 @@ class PhoneConnection:
                     timed_call_id = None
                     continue
 
-    def _control(self, msg: dict, vad: Vad, utter: bytearray) -> None:
+    def _control(self, msg: dict, vad: Vad, utter: bytearray) -> bool:
+        """Handle one control message. Returns True when Pollar was
+        heard (accepted transcript), so the no-reply timer resets."""
         t = msg.get("t")
-        if t in ("answer", "decline", "end", "talk_start", "talk_end"):
+        if t in ("answer", "decline", "end", "talk_start", "talk_end", "transcript"):
             # Diagnosability only: type + call_id, never text/token.
             log("control_received", msg_type=t,
                 call_id=str(msg.get("call_id", "")) or None)
@@ -878,6 +887,19 @@ class PhoneConnection:
                 pcm, utter = bytes(utter), bytearray()
                 vad.reset()
                 self.run_turn(pcm, self.call)
+        elif t == "transcript":
+            # Talkback: on-device Android STT final transcript. Only the
+            # active call on this connection may speak; anything else is
+            # rejected without touching the call record.
+            call_id = str(msg.get("call_id", ""))
+            text = str(msg.get("text", "")).strip()
+            if (self.call is None or self.call.call_id != call_id
+                    or self.call.state != "active" or not text
+                    or len(text) > 500 or msg.get("final") is False):
+                self.send({"t": "error", "code": "TRANSCRIPT_REJECTED"})
+                return False
+            self.handle_user_text(self.call, text)
+            return True
         elif t == "inject_transcript":
             if not self.cfg.allow_test_inject:
                 self.send({"t": "error", "code": "FORBIDDEN"})
@@ -908,6 +930,8 @@ class PhoneConnection:
                                    "reason": "declined"})
                         self._callback(call)
                         log("call_declined", call_id=call.call_id)
+
+        return False
 
     def _end_call(self, call: CallRecord, reason: str) -> None:
         if self.call is not call:

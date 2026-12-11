@@ -303,6 +303,84 @@ class ServerTest(unittest.TestCase):
         phone.send_json({"t": "end", "call_id": call_id, "reason": "done"})
         phone.close()
 
+    def _answered_call(self, tier=2, action_id="act-talk"):
+        phone = Phone(); phone.start()
+        self.assertIsNotNone(phone.wait_for("hello_ok"))
+        status, body = http("POST", "/call/trigger", {
+            "text": "Urgent: approve this?", "source": "test",
+            "tier": tier, "action_id": action_id})
+        self.assertEqual(status, 202)
+        call_id = body["call_id"]
+        self.assertIsNotNone(phone.wait_for_call("ring", call_id))
+        phone.send_json({"t": "answer", "call_id": call_id})
+        self.assertIsNotNone(phone.wait_for_call("call_started", call_id))
+        self.assertIsNotNone(phone.wait_for("speaking"))
+        self.assertIsNotNone(phone.wait_for("speaking_end"))
+        return phone, call_id
+
+    def test_talkback_transcript_allow_tier2(self):
+        phone, call_id = self._answered_call(tier=2)
+        phone.send_json({"t": "transcript", "call_id": call_id,
+                         "text": "allow", "language": "en-IN", "final": True})
+        allow = phone.wait_for("voice_allow")
+        self.assertIsNotNone(allow)
+        self.assertEqual(allow["action_id"], "act-talk")
+        status, body = http("GET", f"/call/{call_id}")
+        self.assertIn("allow", body["call"]["transcript"])
+        self.assertEqual(body["call"]["voice_allow"]["tier"], 2)
+        phone.send_json({"t": "end", "call_id": call_id, "reason": "done"})
+        phone.close()
+
+    def test_talkback_transcript_deny_and_hindi_allow(self):
+        phone, call_id = self._answered_call(tier=2)
+        phone.send_json({"t": "transcript", "call_id": call_id,
+                         "text": "nahi", "language": "hi-IN", "final": True})
+        # Deny reply is spoken (text + tone) and recorded, no voice_allow.
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            texts = [m.get("text", "") for m in phone.received
+                     if m.get("t") == "speaking"]
+            if any("cancelled" in t for t in texts):
+                break
+            time.sleep(0.02)
+        else:
+            self.fail("deny reply not spoken")
+        self.assertIsNone(phone.wait_for("voice_allow", timeout=0.5))
+        status, body = http("GET", f"/call/{call_id}")
+        self.assertIn("nahi", body["call"]["transcript"])
+        phone.send_json({"t": "end", "call_id": call_id, "reason": "done"})
+        phone.close()
+
+    def test_talkback_transcript_tier3_needs_pin(self):
+        phone, call_id = self._answered_call(tier=3, action_id="pay-talk")
+        phone.send_json({"t": "transcript", "call_id": call_id,
+                         "text": "haan", "language": "hi-IN", "final": True})
+        allow = phone.wait_for("voice_allow")
+        self.assertIsNotNone(allow)
+        status, body = http("GET", f"/call/{call_id}")
+        self.assertTrue(body["call"]["voice_allow"]["needs_pin"])
+        phone.send_json({"t": "end", "call_id": call_id, "reason": "done"})
+        phone.close()
+
+    def test_talkback_transcript_wrong_call_rejected(self):
+        phone, call_id = self._answered_call(tier=2)
+        phone.send_json({"t": "transcript", "call_id": "wrong-call",
+                         "text": "allow", "language": "en-IN", "final": True})
+        err = phone.wait_for("error")
+        self.assertIsNotNone(err)
+        self.assertEqual(err["code"], "TRANSCRIPT_REJECTED")
+        status, body = http("GET", f"/call/{call_id}")
+        self.assertEqual(body["call"]["transcript"], [])
+        self.assertIsNone(body["call"]["voice_allow"])
+        # Partial transcripts are rejected too; only finals act.
+        phone.send_json({"t": "transcript", "call_id": call_id,
+                         "text": "allow", "final": False})
+        time.sleep(0.3)
+        status, body = http("GET", f"/call/{call_id}")
+        self.assertEqual(body["call"]["transcript"], [])
+        phone.send_json({"t": "end", "call_id": call_id, "reason": "done"})
+        phone.close()
+
     def wait_no_phone(self, timeout=5.0):
         end = time.time() + timeout
         while time.time() < end:
