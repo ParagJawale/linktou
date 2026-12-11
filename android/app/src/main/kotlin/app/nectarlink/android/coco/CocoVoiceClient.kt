@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -23,6 +24,7 @@ import org.json.JSONObject
  * The caller (usually [CocoCallService]) owns reconnecting: this client
  * reports a disconnect and stops; it never silently re-rings anything.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class CocoVoiceClient(
     private val host: String,
     private val port: Int,
@@ -43,6 +45,16 @@ class CocoVoiceClient(
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    // Every socket write after connect() runs here, in order, off the
+    // caller's thread. Answer/Decline/End arrive from the Android main
+    // thread (Activity tap -> Service.onStartCommand); writing to a
+    // socket there throws NetworkOnMainThreadException, which is why
+    // Answer used to stop the ringtone locally and never reach the
+    // server. A single-threaded IO dispatcher keeps control frames and
+    // PCM in the order they were queued.
+    private val writeScope =
+        CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private var socket: Socket? = null
     private var input: DataInputStream? = null
     private var output: DataOutputStream? = null
@@ -62,7 +74,7 @@ class CocoVoiceClient(
             this.socket = socket
             input = DataInputStream(socket.getInputStream())
             output = DataOutputStream(socket.getOutputStream())
-            sendJson(JSONObject().apply {
+            sendJsonBlocking(JSONObject().apply {
                 put("t", CocoVoiceProtocol.HELLO)
                 put("token", token)
                 put("device", "${Build.MANUFACTURER} ${Build.MODEL}")
@@ -77,7 +89,7 @@ class CocoVoiceClient(
             }
             connected = true
             // Config first, same shape as the call.audio config packet.
-            sendJson(JSONObject().apply {
+            sendJsonBlocking(JSONObject().apply {
                 put("t", CocoVoiceProtocol.AUDIO_CONFIG)
                 put("codec", "pcm_s16le")
                 put("rate", CocoVoiceProtocol.SAMPLE_RATE)
@@ -157,33 +169,48 @@ class CocoVoiceClient(
         put("reason", reason)
     })
 
-    /** One PCM frame (20 ms). Dropped silently when not connected. */
+    /** One PCM frame (20 ms), queued on the ordered write thread. */
     fun sendPcm(pcm: ByteArray) {
-        val out = output ?: return
-        try {
-            synchronized(out) {
-                out.writeByte(CocoVoiceProtocol.FRAME_PCM.toInt())
-                out.writeInt(pcm.size)
-                out.write(pcm)
-                out.flush()
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "can't send Coco voice audio", e)
-        }
+        writeScope.launch { writeFrame(CocoVoiceProtocol.FRAME_PCM, pcm, "pcm") }
     }
 
+    /**
+     * Queue a control frame on the ordered write thread. Safe to call
+     * from any thread, including the Android main thread. Failures are
+     * surfaced via [Listener.onError], never swallowed silently.
+     */
     private fun sendJson(obj: JSONObject) {
-        val out = output ?: return
+        val type = obj.optString("t", "unknown")
         val payload = obj.toString().toByteArray(Charsets.UTF_8)
+        writeScope.launch { writeFrame(CocoVoiceProtocol.FRAME_JSON, payload, type) }
+    }
+
+    /** Connect-path only: hello/config, already on an IO thread. */
+    private fun sendJsonBlocking(obj: JSONObject) {
+        writeFrame(
+            CocoVoiceProtocol.FRAME_JSON,
+            obj.toString().toByteArray(Charsets.UTF_8),
+            obj.optString("t", "unknown"),
+        )
+    }
+
+    private fun writeFrame(kind: Byte, payload: ByteArray, label: String) {
+        val out = output
+        if (out == null) {
+            Log.e(TAG, "can't send Coco voice $label: not connected")
+            if (label != "pcm") listener.onError("SEND_FAILED:$label")
+            return
+        }
         try {
             synchronized(out) {
-                out.writeByte(CocoVoiceProtocol.FRAME_JSON.toInt())
+                out.writeByte(kind.toInt())
                 out.writeInt(payload.size)
                 out.write(payload)
                 out.flush()
             }
         } catch (e: Exception) {
-            Log.w(TAG, "can't send Coco voice message", e)
+            Log.e(TAG, "can't send Coco voice $label", e)
+            if (label != "pcm") listener.onError("SEND_FAILED:$label")
         }
     }
 
@@ -209,6 +236,7 @@ class CocoVoiceClient(
 
     fun close() {
         disconnect()
+        writeScope.cancel()
         scope.cancel()
     }
 

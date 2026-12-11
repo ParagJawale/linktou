@@ -61,13 +61,13 @@ FRAME_BYTES = 640              # 20 ms of s16le mono at 16 kHz
 FRAME_SAMPLES = 320
 MAX_CALL_SECONDS = 300         # 5 minutes, then the server ends the call
 # Ring unanswered this long -> missed. Env override exists for tests
-# (short timeouts); production leaves it unset (30 s).
+# (short timeouts); production leaves it unset (60 s).
 try:
-    RING_TIMEOUT_SECONDS = float(os.environ.get("COCO_VOICE_RING_TIMEOUT_SECONDS", "30"))
+    RING_TIMEOUT_SECONDS = float(os.environ.get("COCO_VOICE_RING_TIMEOUT_SECONDS", "60"))
     if RING_TIMEOUT_SECONDS <= 0:
-        RING_TIMEOUT_SECONDS = 30.0
+        RING_TIMEOUT_SECONDS = 60.0
 except ValueError:
-    RING_TIMEOUT_SECONDS = 30.0
+    RING_TIMEOUT_SECONDS = 60.0
 NO_REPLY_SECONDS = 30          # bike-mode rule: no reply, stop talking
 SILENCE_END_SECONDS = 1.2      # silence after speech ends a turn
 CALL_REPLY_MAX_WORDS = 25      # keep a call reply under ~10 seconds
@@ -818,6 +818,10 @@ class PhoneConnection:
 
     def _control(self, msg: dict, vad: Vad, utter: bytearray) -> None:
         t = msg.get("t")
+        if t in ("answer", "decline", "end", "talk_start", "talk_end"):
+            # Diagnosability only: type + call_id, never text/token.
+            log("control_received", msg_type=t,
+                call_id=str(msg.get("call_id", "")) or None)
         if t == "answer":
             call = REGISTRY.answer(str(msg.get("call_id", "")))
             if call is None:

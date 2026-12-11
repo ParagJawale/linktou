@@ -548,6 +548,7 @@
     <string name="coco_call_declined">Call declined.</string>
     <string name="coco_call_missed">Missed call from Coco.</string>
     <string name="coco_call_dropped">Call dropped.</string>
+    <string name="coco_answer_failed">Could not connect the call. Please try again.</string>
     <string name="coco_call_ended">Call ended.</string>
     <string name="coco_setup_title">Set up Coco calls</string>
     <string name="coco_setup_text">Pair this phone with the Coco voice server. Host and port are prefilled; change them only if the server moved.</string>

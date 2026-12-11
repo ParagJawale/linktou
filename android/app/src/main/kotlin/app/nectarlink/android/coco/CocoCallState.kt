@@ -10,6 +10,8 @@ sealed interface CocoCallUiState {
     data object Idle : CocoCallUiState
     data object Connecting : CocoCallUiState
     data class Ringing(val ring: CocoVoiceProtocol.Ring) : CocoCallUiState
+    /** Answer tapped; waiting for the server's call_started (5 s max). */
+    data class Answering(val callId: String) : CocoCallUiState
     data class InCall(
         val callId: String,
         val mode: String, // "call" (Coco rang); legacy "talk" sessions still render

@@ -98,6 +98,7 @@ class CocoCallActivity : ComponentActivity() {
                             onAnswer = { CocoCallService.answer(activity) },
                             onDecline = { CocoCallService.decline(activity) },
                         )
+                        is CocoCallUiState.Answering -> AnsweringScreen()
                         is CocoCallUiState.InCall -> InCallScreen(
                             state = s,
                             onEnd = { CocoCallService.end(activity) },
@@ -223,6 +224,21 @@ private fun RingingScreen(ring: CocoVoiceProtocol.Ring, onAnswer: () -> Unit, on
 }
 
 @Composable
+private fun AnsweringScreen() {
+    Column(
+        modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Avatar()
+        Spacer(Modifier.height(24.dp))
+        Text(text = stringResource(R.string.coco_call_title), style = MaterialTheme.typography.headlineMedium)
+        Spacer(Modifier.height(16.dp))
+        Text(text = stringResource(R.string.coco_connecting), style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+@Composable
 private fun InCallScreen(state: CocoCallUiState.InCall, onEnd: () -> Unit) {
     Column(
         modifier = Modifier
@@ -273,6 +289,7 @@ private fun EndedScreen(reason: String, onClose: () -> Unit) {
                 "declined" -> stringResource(R.string.coco_call_declined)
                 "missed" -> stringResource(R.string.coco_call_missed)
                 "disconnected" -> stringResource(R.string.coco_call_dropped)
+                "answer_failed" -> stringResource(R.string.coco_answer_failed)
                 else -> stringResource(R.string.coco_call_ended)
             },
             style = MaterialTheme.typography.bodyLarge,

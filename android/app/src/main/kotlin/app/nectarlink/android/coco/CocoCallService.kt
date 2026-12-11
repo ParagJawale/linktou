@@ -50,6 +50,8 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
     private var tickerJob: Job? = null
     private var currentRing: CocoVoiceProtocol.Ring? = null
     private var currentCallId: String? = null
+    private var ringExpiryJob: Job? = null
+    private var answerTimeoutJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -173,12 +175,20 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
         CocoCallState.set(CocoCallUiState.Ringing(ring))
         startRingtone()
         showRingNotification(ring)
-        scope.launch {
+        ringExpiryJob?.cancel()
+        ringExpiryJob = scope.launch {
             delay(CocoVoiceProtocol.RING_TIMEOUT_SECONDS * 1_000L)
-            if (currentRing?.callId == ring.callId) {
-                // Unanswered: a miss, never a re-ring. The server expires it too.
+            val state = CocoCallState.state.value
+            val stillPending = currentRing?.callId == ring.callId ||
+                (state is CocoCallUiState.Answering && state.callId == ring.callId)
+            if (stillPending && currentCallId == null) {
+                // Unanswered (or Answer never confirmed): a miss, never
+                // a re-ring. The server expires it too. This must fire
+                // even after an Answer tap, so answer() does not clear
+                // the only expiry guard.
                 stopRingtone()
                 currentRing = null
+                answerTimeoutJob?.cancel()
                 CocoCallState.set(CocoCallUiState.Ended("missed"))
                 startForegroundQuiet()
             }
@@ -187,19 +197,52 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
 
     private fun answer(ring: CocoVoiceProtocol.Ring) {
         stopRingtone()
-        currentRing = null
-        client?.answer(ring.callId)
+        // Instant UI feedback: leave Ringing at once. currentRing is
+        // kept until call_started so ring expiry can still end a
+        // failed answer as missed; the 5 s watchdog below ends it
+        // sooner with a clear error.
+        CocoCallState.set(CocoCallUiState.Answering(ring.callId))
+        startForegroundQuiet()
+        val c = client
+        if (c == null) {
+            Log.e(TAG, "Answer tapped but voice client is null")
+            failAnswer(ring.callId)
+            return
+        }
+        c.answer(ring.callId) // queued off the main thread in the client
+        answerTimeoutJob?.cancel()
+        answerTimeoutJob = scope.launch {
+            delay(ANSWER_CONFIRM_TIMEOUT_MS)
+            val state = CocoCallState.state.value
+            if (state is CocoCallUiState.Answering && state.callId == ring.callId) {
+                Log.e(TAG, "No call_started within 5s of Answer for ${ring.callId}")
+                failAnswer(ring.callId)
+            }
+        }
+    }
+
+    private fun failAnswer(callId: String) {
+        answerTimeoutJob?.cancel()
+        ringExpiryJob?.cancel()
+        if (currentRing?.callId == callId) currentRing = null
+        CocoCallState.set(CocoCallUiState.Ended("answer_failed"))
+        startForegroundQuiet()
     }
 
     private fun decline(ring: CocoVoiceProtocol.Ring) {
         stopRingtone()
+        ringExpiryJob?.cancel()
+        answerTimeoutJob?.cancel()
         currentRing = null
-        client?.decline(ring.callId)
+        client?.decline(ring.callId) // queued off the main thread
         CocoCallState.set(CocoCallUiState.Ended("declined"))
         startForegroundQuiet()
     }
 
     override fun onCallStarted(callId: String, mode: String) {
+        ringExpiryJob?.cancel()
+        answerTimeoutJob?.cancel()
+        currentRing = null
         currentCallId = callId
         callStartMs = System.currentTimeMillis()
         val sess = CocoVoiceSession(this, client ?: return).also { session = it }
@@ -247,7 +290,9 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
     }
 
     override fun onError(code: String) {
-        Log.w(TAG, "Coco voice error: $code")
+        Log.e(TAG, "Coco voice error: $code")
+        val state = CocoCallState.state.value
+        if (state is CocoCallUiState.Answering) failAnswer(state.callId)
     }
 
     override fun onConnected() {
@@ -262,10 +307,16 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
         CocoCallState.setBridge(CocoBridgeStatus.Connecting)
         session?.stop()
         session = null
-        if (CocoCallState.state.value is CocoCallUiState.InCall) {
+        val state = CocoCallState.state.value
+        if (state is CocoCallUiState.InCall || state is CocoCallUiState.Answering ||
+            state is CocoCallUiState.Ringing
+        ) {
+            ringExpiryJob?.cancel()
+            answerTimeoutJob?.cancel()
+            currentRing = null
             CocoCallState.set(CocoCallUiState.Ended("disconnected"))
         }
-        if (currentCallId == null && currentRing == null) {
+        if (currentCallId == null) {
             connect() // The bridge reconnects; a call never re-rings.
         }
     }
@@ -273,6 +324,8 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
     private fun endCall(callId: String?, reason: String) {
         if (callId == null) return
         tickerJob?.cancel()
+        ringExpiryJob?.cancel()
+        answerTimeoutJob?.cancel()
         client?.end(callId, reason)
         session?.stop()
         session = null
@@ -374,6 +427,7 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
         private const val CHANNEL_CALL = "coco_call"
         private const val NOTIFICATION_ID = 31
         private const val NOTIFICATION_CALL_ID = 32
+        private const val ANSWER_CONFIRM_TIMEOUT_MS = 5_000L
 
         @Volatile
         private var instance: CocoCallService? = null
@@ -405,16 +459,15 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
                 .onFailure { Log.w(TAG, "can't restart Coco call bridge", it) }
         }
 
-        fun answer(context: Context) {
-            context.startService(Intent(context, CocoCallService::class.java).setAction(ACTION_ANSWER))
-        }
+        fun answer(context: Context) = startAction(context, ACTION_ANSWER)
+        fun decline(context: Context) = startAction(context, ACTION_DECLINE)
+        fun end(context: Context) = startAction(context, ACTION_END)
 
-        fun decline(context: Context) {
-            context.startService(Intent(context, CocoCallService::class.java).setAction(ACTION_DECLINE))
-        }
-
-        fun end(context: Context) {
-            context.startService(Intent(context, CocoCallService::class.java).setAction(ACTION_END))
+        private fun startAction(context: Context, action: String) {
+            val intent = Intent(context, CocoCallService::class.java).setAction(action)
+            runCatching {
+                androidx.core.content.ContextCompat.startForegroundService(context, intent)
+            }.onFailure { Log.e(TAG, "can't deliver Coco call action $action", it) }
         }
 
         /** Mute / speaker are session-local; the call screen calls these. */

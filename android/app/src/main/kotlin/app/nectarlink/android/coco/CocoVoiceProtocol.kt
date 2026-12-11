@@ -22,7 +22,7 @@ object CocoVoiceProtocol {
     const val FRAME_PCM: Byte = 0x02
 
     /** Ring unanswered this long is a miss; the server never re-rings. */
-    const val RING_TIMEOUT_SECONDS = 30
+    const val RING_TIMEOUT_SECONDS = 60
 
     /** A call's spoken reply stays under ~10 seconds (see server). */
     const val CALL_REPLY_MAX_WORDS = 25
