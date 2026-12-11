@@ -8,7 +8,7 @@ package app.nectarlink.android.coco
  * plain [java.net.Socket]. Framing is the same shape as `call.audio`:
  * PCM s16le, 16 kHz, mono, 20 ms frames, config first.
  */
-internal object CocoVoiceProtocol {
+object CocoVoiceProtocol {
     /** Default voice-server port. HTTP is on this port, voice TCP on +1. */
     const val DEFAULT_PORT = 53330
 
