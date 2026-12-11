@@ -231,6 +231,8 @@ class CocoCallActivity : ComponentActivity() {
             },
             onListenError = { CocoCallService.onTalkError(it) },
             onStatusResult = { CocoCallService.onTalkStatus(it) },
+            onReadyResult = { CocoCallService.onTalkReady() },
+            onRmsResult = { CocoCallService.onTalkRms(it) },
         )
         talkRecognizer?.start(request.language)
     }
@@ -392,18 +394,69 @@ private fun InCallScreen(
         Text(
             text = when {
                 state.routeError.isNotEmpty() -> state.routeError
-                state.listening -> stringResource(R.string.coco_listening)
                 state.statusText.isNotEmpty() -> state.statusText
+                state.listening -> stringResource(R.string.coco_listening)
                 else -> ""
             },
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (state.routeError.isNotEmpty()) {
-                MaterialTheme.colorScheme.error
+            style = if (state.listenReady) {
+                MaterialTheme.typography.titleMedium
             } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
+                MaterialTheme.typography.bodyMedium
+            },
+            color = when {
+                state.routeError.isNotEmpty() -> MaterialTheme.colorScheme.error
+                state.listenReady -> MaterialTheme.colorScheme.primary
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
             },
             textAlign = TextAlign.Center,
         )
+        if (state.listening) {
+            Spacer(Modifier.height(12.dp))
+            // Mic level from onRmsChanged: segments fill as the
+            // microphone hears Pollar, so he can see it is live
+            // before speaking. Grey while Preparing, primary once
+            // the recognizer is actually ready.
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Mic",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                val filled = (state.micLevel * 12).toInt().coerceIn(0, 12)
+                repeat(12) { index ->
+                    Box(
+                        modifier = Modifier
+                            .size(width = 14.dp, height = 8.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (index < filled) {
+                                    if (state.listenReady) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant
+                                },
+                            ),
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = if (state.listenReady) {
+                    "Speak now"
+                } else {
+                    "Wait for Listening before speaking"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
         if (!micGranted && state.statusText.contains("Microphone permission")) {
             Spacer(Modifier.height(16.dp))
             Button(onClick = onAllowMic) {
@@ -615,6 +668,8 @@ private fun SetupScreen(
         var modelState by remember(speechLanguage) {
             mutableStateOf(CocoSettings(settingsContext).speechModelState)
         }
+        // Model check/download runs only here in Setup, never
+        // during a call, so it cannot interfere with listening.
         LaunchedEffect(speechLanguage) {
             CocoSpeechSupport.checkAndDownload(settingsContext, speechLanguage) { message ->
                 modelState = message
@@ -647,6 +702,7 @@ private fun SetupScreen(
                 if (used.isNotEmpty()) {
                     append("\nLast worked: ")
                     append(used)
+                    append(" (tried first next listen)")
                 }
                 val speechError = CocoSettings(settingsContext).lastSpeechError
                 if (speechError.isNotEmpty()) {
@@ -654,9 +710,10 @@ private fun SetupScreen(
                     append(speechError)
                 }
                 append(
-                    "\nOn-device speech is tried first. If the model is " +
-                        "missing, the phone speech service may process " +
-                        "audio online so talkback still works.",
+                    "\nThe last speech setup that worked is tried first. " +
+                        "Otherwise on-device speech is tried first; if the " +
+                        "model is missing, the phone speech service may " +
+                        "process audio online so talkback still works.",
                 )
             },
             style = MaterialTheme.typography.bodySmall,

@@ -21,6 +21,10 @@ sealed interface CocoCallUiState {
         val speaker: Boolean = false,
         val seconds: Long = 0,
         val listening: Boolean = false,
+        /** True only after onReadyForSpeech: speak now, not before. */
+        val listenReady: Boolean = false,
+        /** Normalised microphone level 0f..1f from onRmsChanged. */
+        val micLevel: Float = 0f,
         val statusText: String = "",
         val routeError: String = "",
     ) : CocoCallUiState

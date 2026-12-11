@@ -44,10 +44,30 @@ class CocoSettings(context: Context) {
         get() = prefs.getString(KEY_SPEECH_MODEL_STATE, "") ?: ""
         set(value) { prefs.edit().putString(KEY_SPEECH_MODEL_STATE, value).apply() }
 
-    /** Language/service that last became ready, e.g. en-US (online service). */
+    /** Language/service that last produced a transcript, e.g. en-US (online service). */
     var lastSpeechLanguageUsed: String
         get() = prefs.getString(KEY_LAST_SPEECH_LANGUAGE, "") ?: ""
         set(value) { prefs.edit().putString(KEY_LAST_SPEECH_LANGUAGE, value).apply() }
+
+    /**
+     * Last language+service that actually produced a transcript, tried
+     * FIRST on the next listen (2026-12-11 NO_MATCH tests: restarting
+     * the chain at the failing en-IN on-device attempt every listen
+     * wasted the ready window and speech was lost). Only reused when
+     * the selected talkback language is unchanged.
+     */
+    var lastWorkingSpeechLanguage: String
+        get() = prefs.getString(KEY_LAST_WORKING_SPEECH_LANGUAGE, "") ?: ""
+        set(value) { prefs.edit().putString(KEY_LAST_WORKING_SPEECH_LANGUAGE, value).apply() }
+
+    var lastWorkingSpeechOnDevice: Boolean
+        get() = prefs.getBoolean(KEY_LAST_WORKING_SPEECH_ON_DEVICE, false)
+        set(value) { prefs.edit().putBoolean(KEY_LAST_WORKING_SPEECH_ON_DEVICE, value).apply() }
+
+    /** Selected language the last working setup belongs to, e.g. en-IN. */
+    var lastWorkingSpeechForLanguage: String
+        get() = prefs.getString(KEY_LAST_WORKING_SPEECH_FOR, "") ?: ""
+        set(value) { prefs.edit().putString(KEY_LAST_WORKING_SPEECH_FOR, value).apply() }
 
     var token: String
         get() = prefs.getString(KEY_TOKEN, "") ?: ""
@@ -67,6 +87,9 @@ class CocoSettings(context: Context) {
         private const val KEY_LAST_SPEECH_ERROR = "last_speech_error"
         private const val KEY_SPEECH_MODEL_STATE = "speech_model_state"
         private const val KEY_LAST_SPEECH_LANGUAGE = "last_speech_language"
+        private const val KEY_LAST_WORKING_SPEECH_LANGUAGE = "last_working_speech_language"
+        private const val KEY_LAST_WORKING_SPEECH_ON_DEVICE = "last_working_speech_on_device"
+        private const val KEY_LAST_WORKING_SPEECH_FOR = "last_working_speech_for"
         val SPEECH_LANGUAGES = setOf("en-IN", "hi-IN", "mr-IN")
         private const val KEY_TOKEN = "token"
     }

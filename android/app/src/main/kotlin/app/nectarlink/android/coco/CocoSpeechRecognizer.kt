@@ -44,7 +44,18 @@ import java.util.concurrent.Executor
  * RecognitionListener members: a constructor callback named onError
  * shadowed the listener's onError and recursed to StackOverflowError
  * on 2026-12-11 (proven by Last error screenshot). Hence
- * onPartialResult/onFinalResult/onListenError/onStatusResult.
+ * onPartialResult/onFinalResult/onListenError/onStatusResult/
+ * onReadyResult/onRmsResult.
+ *
+ * Reliability (2026-12-11 late tests): two calls transcribed
+ * perfectly, the next two returned NO_MATCH four times each. Every
+ * listen restarted the chain at the failing en-IN on-device
+ * attempt, so seconds passed before a working recognizer was ready
+ * and speech in that window was lost, while the UI already said
+ * Listening. Now the last language+service that produced a
+ * transcript is persisted and tried first, the UI only says
+ * "Listening, speak now" after onReadyForSpeech (Preparing before
+ * that), and onRmsChanged drives a mic level indicator.
  * Every transition is posted, never recursive, generation-guarded,
  * and wrapped so a recognizer failure never kills the app.
  * One utterance per start(). Nothing is recorded to disk.
@@ -55,6 +66,8 @@ class CocoSpeechRecognizer(
     private val onFinalResult: (String, String) -> Unit,
     private val onListenError: (Int) -> Unit,
     private val onStatusResult: (String) -> Unit = {},
+    private val onReadyResult: () -> Unit = {},
+    private val onRmsResult: (Float) -> Unit = {},
 ) {
     private val main = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
@@ -101,6 +114,52 @@ class CocoSpeechRecognizer(
         }
     }
 
+    /** Persist the setup that produced a transcript; tried first next listen. */
+    private fun recordWorking(attempt: Attempt, selectedTag: String) {
+        runCatching {
+            CocoSettings(context).apply {
+                lastWorkingSpeechLanguage = attempt.languageTag
+                lastWorkingSpeechOnDevice = attempt.onDevice
+                lastWorkingSpeechForLanguage = selectedTag
+                lastSpeechLanguageUsed = attempt.languageTag +
+                    if (attempt.onDevice) " (on-device)" else " (online service)"
+            }
+        }
+    }
+
+    /**
+     * Preferred first attempt: last working language+service for this
+     * selected language. Before this build recorded one, seed from
+     * lastSpeechLanguageUsed ("en-US (online service)") if it is in
+     * the chain, so the setup that worked on 2026-12-11 is reused
+     * immediately after upgrade instead of re-walking failures.
+     */
+    private fun preferredAttempt(
+        selectedTag: String,
+        chain: List<String>,
+        onDeviceAvailable: Boolean,
+        defaultAvailable: Boolean,
+    ): Attempt? {
+        val settings = runCatching { CocoSettings(context) }.getOrNull() ?: return null
+        fun usable(attempt: Attempt): Boolean =
+            attempt.languageTag in chain &&
+                if (attempt.onDevice) onDeviceAvailable else defaultAvailable
+        val working = settings.lastWorkingSpeechLanguage
+        if (working.isNotBlank() &&
+            settings.lastWorkingSpeechForLanguage == selectedTag
+        ) {
+            val attempt = Attempt(working, settings.lastWorkingSpeechOnDevice)
+            if (usable(attempt)) return attempt
+        }
+        val used = settings.lastSpeechLanguageUsed
+        val tag = used.substringBefore(" (").trim()
+        if (tag.isNotBlank()) {
+            val attempt = Attempt(tag, onDevice = used.contains("(on-device)"))
+            if (usable(attempt)) return attempt
+        }
+        return null
+    }
+
     private fun startPlan(selectedTag: String) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) !=
             PackageManager.PERMISSION_GRANTED
@@ -121,12 +180,17 @@ class CocoSpeechRecognizer(
             onListenError(SpeechRecognizer.ERROR_CLIENT)
             return
         }
+        val chain = languageChain(selectedTag)
         val plan = mutableListOf<Attempt>()
-        for (tag in languageChain(selectedTag)) {
+        // Last working setup first; the rest of the chain follows
+        // deduplicated and is only walked on language/service errors.
+        preferredAttempt(selectedTag, chain, onDeviceAvailable, defaultAvailable)
+            ?.let { plan += it }
+        for (tag in chain) {
             if (onDeviceAvailable) plan += Attempt(tag, onDevice = true)
             if (defaultAvailable) plan += Attempt(tag, onDevice = false)
         }
-        val bounded = plan.take(MAX_ATTEMPTS)
+        val bounded = plan.distinct().take(MAX_ATTEMPTS)
         Log.i(TAG, "talkback plan for $selectedTag: $bounded")
         startAttempt(bounded, index = 0, selectedTag = selectedTag)
     }
@@ -172,23 +236,39 @@ class CocoSpeechRecognizer(
         }
         var readyForSpeech = false
         var latestPartial = ""
+        var lastRmsBucket = -1
+        var lastRmsAtMs = 0L
         sr.setRecognitionListener(object : RecognitionListener {
             private fun stale() = gen != generation
             override fun onReadyForSpeech(params: Bundle?) {
+                if (stale()) return
                 readyForSpeech = true
+                // Ready is not "worked": lastSpeechLanguageUsed and
+                // the preferred attempt are only recorded on a final
+                // transcript (recordWorking), never here.
                 runCatching {
-                    CocoSettings(context).apply {
-                        lastSpeechLanguageUsed = attempt.languageTag +
-                            if (attempt.onDevice) " (on-device)" else " (online service)"
-                        speechModelState =
-                            "${languageLabel(attempt.languageTag)} speech ready" +
-                                if (attempt.onDevice) " on this phone" else " via online service"
-                    }
+                    CocoSettings(context).speechModelState =
+                        "${languageLabel(attempt.languageTag)} speech ready" +
+                            if (attempt.onDevice) " on this phone" else " via online service"
                 }
+                runCatching { onReadyResult() }
             }
 
             override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onRmsChanged(rmsdB: Float) {
+                if (stale()) return
+                // Throttle: only forward when the displayed bucket
+                // changes or 150 ms passed, so state updates stay
+                // cheap. rmsdB is roughly -2..10 on Android.
+                val level = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+                val bucket = (level * 12).toInt()
+                val now = System.currentTimeMillis()
+                if (bucket != lastRmsBucket || now - lastRmsAtMs >= 150L) {
+                    lastRmsBucket = bucket
+                    lastRmsAtMs = now
+                    runCatching { onRmsResult(level) }
+                }
+            }
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {}
 
@@ -213,6 +293,7 @@ class CocoSpeechRecognizer(
                 main.post { if (gen == generation) runCatching { destroyOnMain() } }
                 runCatching {
                     if (text.isNotEmpty()) {
+                        recordWorking(attempt, selectedTag)
                         onFinalResult(text, attempt.languageTag)
                     } else {
                         recordError(SpeechRecognizer.ERROR_NO_MATCH)
@@ -236,6 +317,7 @@ class CocoSpeechRecognizer(
                 ) {
                     listening = false
                     main.post { if (gen == generation) runCatching { destroyOnMain() } }
+                    recordWorking(attempt, selectedTag)
                     runCatching { onFinalResult(latestPartial, attempt.languageTag) }
                         .onFailure { CocoCrashLog.record(context, "recognizer-error", it) }
                     return
@@ -280,6 +362,22 @@ class CocoSpeechRecognizer(
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, attempt.languageTag)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            // Longer, sentence-friendly listen window: wait through
+            // short pauses instead of ending on the first silence,
+            // without holding a one-word "allow" for long. Bounded
+            // values; recognizers may clamp them.
+            putExtra(
+                RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
+                1_800L,
+            )
+            putExtra(
+                RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,
+                1_200L,
+            )
+            putExtra(
+                RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,
+                1_500L,
+            )
             // No PREFER_OFFLINE: the on-device recognizer is offline
             // by construction, and forcing offline on the default
             // service made it fail LANGUAGE_UNAVAILABLE on

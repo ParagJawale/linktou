@@ -286,6 +286,7 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
         if (state is CocoCallUiState.InCall) {
             CocoCallState.set(
                 state.copy(speakingText = text, listening = false,
+                    listenReady = false, micLevel = 0f,
                     statusText = "Coco is speaking…"),
             )
         }
@@ -380,7 +381,8 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
         val callId = currentCallId ?: return
         val state = CocoCallState.state.value as? CocoCallUiState.InCall ?: return
         if (state.muted) {
-            CocoCallState.set(state.copy(listening = false, statusText = "Muted"))
+            CocoCallState.set(state.copy(listening = false, listenReady = false,
+                micLevel = 0f, statusText = "Muted"))
             return
         }
         // The recognizer is owned by CocoCallActivity (foreground
@@ -388,8 +390,12 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
         // Service is not used; see CocoSpeechRecognizer for the
         // proven 2026-12-11 crash cause and language fallback.
         val language = CocoSettings(this).speechLanguage
+        // Honest timing: not "speak now" until the recognizer
+        // reports onReadyForSpeech (onTalkReady). Speech during
+        // Preparing was lost in the 2026-12-11 NO_MATCH tests.
         CocoCallState.set(
-            state.copy(listening = true, statusText = "Listening… speak now"),
+            state.copy(listening = true, listenReady = false, micLevel = 0f,
+                statusText = "Preparing to listen… wait for Listening"),
         )
         CocoCallState.setListenRequest(
             CocoListenRequest(callId, language, ++listenNonce),
@@ -401,14 +407,32 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
         CocoCallState.setListenRequest(null)
         val state = CocoCallState.state.value
         if (state is CocoCallUiState.InCall && state.listening) {
-            CocoCallState.set(state.copy(listening = false))
+            CocoCallState.set(state.copy(listening = false, listenReady = false,
+                micLevel = 0f))
         }
     }
 
     private fun onTalkStatus(text: String) {
         val state = CocoCallState.state.value
         if (state is CocoCallUiState.InCall) {
-            CocoCallState.set(state.copy(listening = true, statusText = text))
+            CocoCallState.set(state.copy(listening = true, listenReady = false,
+                micLevel = 0f, statusText = text))
+        }
+    }
+
+    /** Recognizer is actually ready: now, and only now, speak. */
+    private fun onTalkReady() {
+        val state = CocoCallState.state.value
+        if (state is CocoCallUiState.InCall && state.listening) {
+            CocoCallState.set(state.copy(listening = true, listenReady = true,
+                statusText = "Listening — speak now"))
+        }
+    }
+
+    private fun onTalkRms(level: Float) {
+        val state = CocoCallState.state.value
+        if (state is CocoCallUiState.InCall && state.listening) {
+            CocoCallState.set(state.copy(micLevel = level.coerceIn(0f, 1f)))
         }
     }
 
@@ -417,7 +441,7 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
         if (state is CocoCallUiState.InCall) {
             CocoCallState.set(
                 state.copy(transcript = partial, listening = true,
-                    statusText = "Listening…"),
+                    listenReady = true, statusText = "Listening — speak now"),
             )
         }
     }
@@ -437,6 +461,7 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
         if (state is CocoCallUiState.InCall) {
             CocoCallState.set(
                 state.copy(transcript = clean, listening = false,
+                    listenReady = false, micLevel = 0f,
                     statusText = "Heard you. Coco is replying…"),
             )
         }
@@ -455,7 +480,7 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
                 "Microphone permission needed for talkback"
             SpeechRecognizer.ERROR_NO_MATCH,
             SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
-                "Didn't catch that. Listening again…"
+                "Didn't catch that. Wait for Listening, then speak again…"
             SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
             SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
                 "Speech language unavailable after trying fallbacks. " +
@@ -466,7 +491,8 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
         }
         Log.w(TAG, "talkback recognizer error $error (x$consecutiveListenErrors)")
         client?.sendClientError("recognizer_error_$error")
-        CocoCallState.set(state.copy(listening = false, statusText = message))
+        CocoCallState.set(state.copy(listening = false, listenReady = false,
+            micLevel = 0f, statusText = message))
         if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ||
             error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
             error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE
@@ -477,7 +503,7 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
             val s2 = CocoCallState.state.value
             if (s2 is CocoCallUiState.InCall) {
                 CocoCallState.set(
-                    s2.copy(listening = false,
+                    s2.copy(listening = false, listenReady = false, micLevel = 0f,
                         statusText = "Tap Talk to try listening again"),
                 )
             }
@@ -589,7 +615,9 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
         private const val LISTEN_AFTER_SPEECH_MS = 600L
         private const val SPEECH_FALLBACK_MS = 16_000L
         private const val REPLY_FALLBACK_MS = 10_000L
-        private const val LISTEN_RETRY_MS = 800L
+        // Short gap between NO_MATCH retries so the next ready
+        // window comes quickly; Preparing status covers the wait.
+        private const val LISTEN_RETRY_MS = 350L
         private const val MAX_LISTEN_RETRIES = 6
         private const val MAX_TRANSCRIPT_CHARS = 500
 
@@ -643,6 +671,8 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
             if (state is CocoCallUiState.InCall) {
                 CocoCallState.set(
                     state.copy(muted = muted, listening = if (muted) false else state.listening,
+                        listenReady = if (muted) false else state.listenReady,
+                        micLevel = if (muted) 0f else state.micLevel,
                         statusText = if (muted) "Muted" else state.statusText),
                 )
             }
@@ -689,6 +719,14 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
 
         fun onTalkStatus(text: String) {
             instance?.onTalkStatus(text)
+        }
+
+        fun onTalkReady() {
+            instance?.onTalkReady()
+        }
+
+        fun onTalkRms(level: Float) {
+            instance?.onTalkRms(level)
         }
     }
 }
