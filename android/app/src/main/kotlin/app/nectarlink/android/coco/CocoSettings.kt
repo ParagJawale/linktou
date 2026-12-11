@@ -34,6 +34,21 @@ class CocoSettings(context: Context) {
             }
         }
 
+    /** Plain-words last recognizer error, for Setup readiness. */
+    var lastSpeechError: String
+        get() = prefs.getString(KEY_LAST_SPEECH_ERROR, "") ?: ""
+        set(value) { prefs.edit().putString(KEY_LAST_SPEECH_ERROR, value).apply() }
+
+    /** On-device speech model state sentence, for Setup readiness. */
+    var speechModelState: String
+        get() = prefs.getString(KEY_SPEECH_MODEL_STATE, "") ?: ""
+        set(value) { prefs.edit().putString(KEY_SPEECH_MODEL_STATE, value).apply() }
+
+    /** Language/service that last became ready, e.g. en-US (online service). */
+    var lastSpeechLanguageUsed: String
+        get() = prefs.getString(KEY_LAST_SPEECH_LANGUAGE, "") ?: ""
+        set(value) { prefs.edit().putString(KEY_LAST_SPEECH_LANGUAGE, value).apply() }
+
     var token: String
         get() = prefs.getString(KEY_TOKEN, "") ?: ""
         set(value) { prefs.edit().putString(KEY_TOKEN, value).apply() }
@@ -49,6 +64,9 @@ class CocoSettings(context: Context) {
         private const val KEY_HOST = "host"
         private const val KEY_PORT = "port"
         private const val KEY_SPEECH_LANGUAGE = "speech_language"
+        private const val KEY_LAST_SPEECH_ERROR = "last_speech_error"
+        private const val KEY_SPEECH_MODEL_STATE = "speech_model_state"
+        private const val KEY_LAST_SPEECH_LANGUAGE = "last_speech_language"
         val SPEECH_LANGUAGES = setOf("en-IN", "hi-IN", "mr-IN")
         private const val KEY_TOKEN = "token"
     }

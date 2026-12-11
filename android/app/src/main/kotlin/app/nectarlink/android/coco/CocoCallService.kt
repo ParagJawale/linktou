@@ -385,7 +385,8 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
         }
         // The recognizer is owned by CocoCallActivity (foreground
         // Activity context). Creating SpeechRecognizer from this
-        // Service closed the app on the 2026-12-11 device test.
+        // Service is not used; see CocoSpeechRecognizer for the
+        // proven 2026-12-11 crash cause and language fallback.
         val language = CocoSettings(this).speechLanguage
         CocoCallState.set(
             state.copy(listening = true, statusText = "Listening… speak now"),
@@ -401,6 +402,13 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
         val state = CocoCallState.state.value
         if (state is CocoCallUiState.InCall && state.listening) {
             CocoCallState.set(state.copy(listening = false))
+        }
+    }
+
+    private fun onTalkStatus(text: String) {
+        val state = CocoCallState.state.value
+        if (state is CocoCallUiState.InCall) {
+            CocoCallState.set(state.copy(listening = true, statusText = text))
         }
     }
 
@@ -450,7 +458,8 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
                 "Didn't catch that. Listening again…"
             SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
             SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
-                "That speech language is not available on this phone"
+                "Speech language unavailable after trying fallbacks. " +
+                    "Tap Talk to retry, or check Setup"
             SpeechRecognizer.ERROR_RECOGNIZER_BUSY ->
                 "Speech recogniser busy. Retrying…"
             else -> "Talkback listening failed. Retrying…"
@@ -676,6 +685,10 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
 
         fun onTalkError(error: Int) {
             instance?.onListenError(error)
+        }
+
+        fun onTalkStatus(text: String) {
+            instance?.onTalkStatus(text)
         }
     }
 }

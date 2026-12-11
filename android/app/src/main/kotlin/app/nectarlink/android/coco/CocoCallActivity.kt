@@ -40,6 +40,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -225,10 +226,11 @@ class CocoCallActivity : ComponentActivity() {
         talkRecognizer = CocoSpeechRecognizer(
             context = this,
             onPartialResult = { CocoCallService.onTalkPartial(it) },
-            onFinalResult = { text ->
-                CocoCallService.onTalkFinal(request.callId, text, request.language)
+            onFinalResult = { text, usedLanguage ->
+                CocoCallService.onTalkFinal(request.callId, text, usedLanguage)
             },
             onListenError = { CocoCallService.onTalkError(it) },
+            onStatusResult = { CocoCallService.onTalkStatus(it) },
         )
         talkRecognizer?.start(request.language)
     }
@@ -606,6 +608,60 @@ private fun SetupScreen(
                 textAlign = TextAlign.Center,
             )
         }
+        // Talkback readiness: model state (API 34+ check + background
+        // download), last language that worked, last error in plain
+        // words. Checking never blocks a call; the recognizer
+        // fallback chain works immediately either way.
+        var modelState by remember(speechLanguage) {
+            mutableStateOf(CocoSettings(settingsContext).speechModelState)
+        }
+        LaunchedEffect(speechLanguage) {
+            CocoSpeechSupport.checkAndDownload(settingsContext, speechLanguage) { message ->
+                modelState = message
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = "Talkback readiness",
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = buildString {
+                append("Language: ")
+                append(CocoSpeechRecognizer.languageLabel(speechLanguage))
+                append(" (fallbacks: ")
+                append(
+                    CocoSpeechRecognizer.languageChain(speechLanguage)
+                        .drop(1).joinToString(", ") {
+                            CocoSpeechRecognizer.languageLabel(it)
+                        },
+                )
+                append(")")
+                if (modelState.isNotEmpty()) {
+                    append("\n")
+                    append(modelState)
+                }
+                val used = CocoSettings(settingsContext).lastSpeechLanguageUsed
+                if (used.isNotEmpty()) {
+                    append("\nLast worked: ")
+                    append(used)
+                }
+                val speechError = CocoSettings(settingsContext).lastSpeechError
+                if (speechError.isNotEmpty()) {
+                    append("\nLast speech error: ")
+                    append(speechError)
+                }
+                append(
+                    "\nOn-device speech is tried first. If the model is " +
+                        "missing, the phone speech service may process " +
+                        "audio online so talkback still works.",
+                )
+            },
+            style = MaterialTheme.typography.bodySmall,
+            textAlign = TextAlign.Center,
+        )
         val lastError = CocoCrashLog.lastError(settingsContext)
         if (lastError.isNotEmpty()) {
             Spacer(Modifier.height(24.dp))
