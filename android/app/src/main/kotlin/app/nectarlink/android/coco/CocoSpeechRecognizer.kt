@@ -21,20 +21,24 @@ import androidx.core.content.ContextCompat
  * falling back once to the default recognition service if the
  * on-device recognizer fails before speech begins.
  *
- * SpeechRecognizer must be created and driven on the main thread AND
- * owned by a foreground Activity context. Creating it from the call
- * Service closed the app on the 2026-12-11 device test (Listening
- * appeared, app closed ~1-2 s later, no transcript), so
- * CocoCallActivity owns this; the service only requests listening via
- * CocoCallState.listenRequest. Every create/start/stop/destroy and
- * callback is guarded: a recognizer failure must never kill the app.
+ * SpeechRecognizer must be created and driven on the main thread;
+ * CocoCallActivity owns this and the service only requests listening
+ * via CocoCallState.listenRequest. The 2026-12-11 app-closed crashes
+ * were NOT the service context: the constructor callback was named
+ * onError, so onError(error) inside the RecognitionListener called
+ * the listener's own onError recursively (StackOverflowError, proven
+ * by the Last error screenshot 2026-12-11 20:01 IST). Callbacks are
+ * therefore named onPartialResult/onFinalResult/onListenError, which
+ * cannot shadow any RecognitionListener member. Every
+ * create/start/stop/destroy and callback is guarded: a recognizer
+ * failure must never kill the app.
  * One utterance per start(). Nothing is recorded to disk.
  */
 class CocoSpeechRecognizer(
     private val context: Context,
-    private val onPartial: (String) -> Unit,
-    private val onFinal: (String) -> Unit,
-    private val onError: (Int) -> Unit,
+    private val onPartialResult: (String) -> Unit,
+    private val onFinalResult: (String) -> Unit,
+    private val onListenError: (Int) -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
@@ -65,7 +69,7 @@ class CocoSpeechRecognizer(
         listening = false
         runCatching { destroyOnMain() }
         CocoCrashLog.record(context, "recognizer", error)
-        runCatching { onError(SpeechRecognizer.ERROR_CLIENT) }
+        runCatching { onListenError(SpeechRecognizer.ERROR_CLIENT) }
     }
 
     private fun destroyOnMain() {
@@ -81,7 +85,7 @@ class CocoSpeechRecognizer(
             PackageManager.PERMISSION_GRANTED
         ) {
             listening = false
-            onError(SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS)
+            onListenError(SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS)
             return
         }
         destroyOnMain()
@@ -93,7 +97,7 @@ class CocoSpeechRecognizer(
             runCatching { SpeechRecognizer.isRecognitionAvailable(context) }.getOrDefault(false)
         if (!useOnDevice && !defaultAvailable) {
             listening = false
-            onError(SpeechRecognizer.ERROR_CLIENT)
+            onListenError(SpeechRecognizer.ERROR_CLIENT)
             return
         }
         val sr = runCatching {
@@ -105,7 +109,7 @@ class CocoSpeechRecognizer(
         }.getOrNull()
         if (sr == null) {
             listening = false
-            onError(SpeechRecognizer.ERROR_CLIENT)
+            onListenError(SpeechRecognizer.ERROR_CLIENT)
             return
         }
         var readyForSpeech = false
@@ -128,7 +132,7 @@ class CocoSpeechRecognizer(
                     ?.firstOrNull()?.trim().orEmpty()
                 if (partial.isNotEmpty()) {
                     latestPartial = partial
-                    onPartial(partial)
+                    onPartialResult(partial)
                 }
             }
 
@@ -142,8 +146,8 @@ class CocoSpeechRecognizer(
                 // Destroy after this callback returns, never inside it.
                 main.post { if (gen == generation) runCatching { destroyOnMain() } }
                 runCatching {
-                    if (text.isNotEmpty()) onFinal(text)
-                    else onError(SpeechRecognizer.ERROR_NO_MATCH)
+                    if (text.isNotEmpty()) onFinalResult(text)
+                    else onListenError(SpeechRecognizer.ERROR_NO_MATCH)
                 }.onFailure { CocoCrashLog.record(context, "recognizer-final", it) }
             }
 
@@ -163,14 +167,21 @@ class CocoSpeechRecognizer(
                 }
                 listening = false
                 main.post { if (gen == generation) runCatching { destroyOnMain() } }
-                if (latestPartial.isNotBlank() &&
-                    (error == SpeechRecognizer.ERROR_NO_MATCH ||
-                        error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
-                ) {
-                    onFinal(latestPartial)
-                } else {
-                    onError(error)
-                }
+                // Callback names must never match RecognitionListener
+                // members: a plain onError(error) here called this
+                // listener's own onError recursively and crashed the
+                // app with StackOverflowError on 2026-12-11 19:57 IST
+                // when Pollar said "allow" (Last error screenshot).
+                runCatching {
+                    if (latestPartial.isNotBlank() &&
+                        (error == SpeechRecognizer.ERROR_NO_MATCH ||
+                            error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
+                    ) {
+                        onFinalResult(latestPartial)
+                    } else {
+                        onListenError(error)
+                    }
+                }.onFailure { CocoCrashLog.record(context, "recognizer-error", it) }
             }
 
             override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -195,7 +206,7 @@ class CocoSpeechRecognizer(
             destroyOnMain()
             Log.w(TAG, "startListening failed", it)
             CocoCrashLog.record(context, "recognizer-start", it)
-            runCatching { onError(SpeechRecognizer.ERROR_CLIENT) }
+            runCatching { onListenError(SpeechRecognizer.ERROR_CLIENT) }
         }
     }
 

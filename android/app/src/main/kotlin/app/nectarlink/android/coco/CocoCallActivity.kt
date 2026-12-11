@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.nectarlink.android.coco
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
@@ -71,16 +77,58 @@ import org.json.JSONObject
  * hand, so the phone test is self-contained.
  */
 class CocoCallActivity : ComponentActivity() {
-    // Talkback recognizer lives here, in the foreground Activity.
-    // Creating SpeechRecognizer from the Service closed the app on
-    // the 2026-12-11 device test; the service only posts a
-    // CocoListenRequest and receives partial/final/error callbacks.
+    // Talkback recognizer lives here, in the foreground Activity;
+    // the service only posts a CocoListenRequest and receives
+    // partial/final/error callbacks. (The 2026-12-11 crashes were a
+    // shadowed onError callback recursing, not the service context;
+    // see CocoSpeechRecognizer.)
     private var talkRecognizer: CocoSpeechRecognizer? = null
     private var activeListenNonce: Long = -1L
+
+    // Microphone permission for talkback, requested in-app so a fresh
+    // install never hits a dead "Microphone permission needed" status
+    // with no way to grant it (2026-12-11 device test: Pollar had to
+    // grant it by hand in Android Settings).
+    private var micGranted by mutableStateOf(false)
+
+    private val micPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            micGranted = granted
+            if (granted) {
+                // If a call is waiting on talkback, listen right away.
+                CocoCallService.talkNow()
+            } else if (!shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
+                // Permanently denied: the dialog will not show again,
+                // so send Pollar to the app permission settings.
+                runCatching {
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:$packageName"),
+                        ),
+                    )
+                }
+            }
+        }
+
+    private fun refreshMicGranted() {
+        micGranted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO,
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun requestMicPermission() {
+        refreshMicGranted()
+        if (!micGranted) {
+            runCatching { micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         CocoCrashLog.install(this)
+        refreshMicGranted()
         lifecycleScope.launch {
             CocoCallState.listenRequest.collect { request ->
                 runCatching { onListenRequest(request) }
@@ -116,6 +164,8 @@ class CocoCallActivity : ComponentActivity() {
                         is CocoCallUiState.Answering -> AnsweringScreen()
                         is CocoCallUiState.InCall -> InCallScreen(
                             state = s,
+                            micGranted = micGranted,
+                            onAllowMic = { requestMicPermission() },
                             onEnd = { CocoCallService.end(activity) },
                         )
                         else -> when {
@@ -139,6 +189,8 @@ class CocoCallActivity : ComponentActivity() {
                                         showSetup = false
                                         showStatus = true
                                     },
+                                    micGranted = micGranted,
+                                    onAllowMic = { requestMicPermission() },
                                     onClose = { finish() },
                                 )
                             }
@@ -172,11 +224,11 @@ class CocoCallActivity : ComponentActivity() {
         talkRecognizer?.stop()
         talkRecognizer = CocoSpeechRecognizer(
             context = this,
-            onPartial = { CocoCallService.onTalkPartial(it) },
-            onFinal = { text ->
+            onPartialResult = { CocoCallService.onTalkPartial(it) },
+            onFinalResult = { text ->
                 CocoCallService.onTalkFinal(request.callId, text, request.language)
             },
-            onError = { CocoCallService.onTalkError(it) },
+            onListenError = { CocoCallService.onTalkError(it) },
         )
         talkRecognizer?.start(request.language)
     }
@@ -191,6 +243,7 @@ class CocoCallActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        refreshMicGranted()
         CocoCallState.listenRequest.value?.let { onListenRequest(it) }
     }
 
@@ -296,7 +349,12 @@ private fun AnsweringScreen() {
 }
 
 @Composable
-private fun InCallScreen(state: CocoCallUiState.InCall, onEnd: () -> Unit) {
+private fun InCallScreen(
+    state: CocoCallUiState.InCall,
+    micGranted: Boolean,
+    onAllowMic: () -> Unit,
+    onEnd: () -> Unit,
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -344,6 +402,12 @@ private fun InCallScreen(state: CocoCallUiState.InCall, onEnd: () -> Unit) {
             },
             textAlign = TextAlign.Center,
         )
+        if (!micGranted && state.statusText.contains("Microphone permission")) {
+            Spacer(Modifier.height(16.dp))
+            Button(onClick = onAllowMic) {
+                Text("Allow microphone")
+            }
+        }
         Spacer(Modifier.height(32.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             FilledTonalButton(onClick = { CocoCallService.setMuted(!state.muted) }) {
@@ -434,6 +498,8 @@ private fun SetupScreen(
     initialPort: Int,
     initialToken: String,
     onSave: (String, Int, String) -> Unit,
+    micGranted: Boolean,
+    onAllowMic: () -> Unit,
     onClose: () -> Unit,
 ) {
     var host by remember(initialHost) {
@@ -521,6 +587,24 @@ private fun SetupScreen(
                         }) { Text(label) }
                     }
                 }
+        }
+        Spacer(Modifier.height(16.dp))
+        if (micGranted) {
+            Text(
+                text = "Microphone allowed for talkback",
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+            )
+        } else {
+            Button(onClick = onAllowMic) {
+                Text("Allow microphone")
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Coco needs the microphone to hear your reply on a call.",
+                style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center,
+            )
         }
         val lastError = CocoCrashLog.lastError(settingsContext)
         if (lastError.isNotEmpty()) {
