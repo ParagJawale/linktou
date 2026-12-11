@@ -43,6 +43,12 @@ class CocoVoiceSession(
     private var captureJob: Job? = null
     private var player: AudioTrack? = null
     private var previousMode: Int? = null
+    private var savedVoiceCallVolume: Int? = null
+
+    /** True when speaker volume was raised to max; UI stays honest. */
+    @Volatile
+    var speakerVolumeOk = false
+        private set
     private var focusRequest: AudioFocusRequest? = null
 
     private val _speaking = MutableStateFlow(false)
@@ -90,6 +96,7 @@ class CocoVoiceSession(
             .setTransferMode(AudioTrack.MODE_STREAM)
             .setBufferSizeInBytes(maxOf(min, CocoVoiceProtocol.CHUNK_BYTES * 8))
             .build()
+        runCatching { track.setVolume(1.0f) }
         track.play()
         player = track
     }
@@ -166,8 +173,37 @@ class CocoVoiceSession(
         requestAudioFocus()
         val actual = routeTo(on)
         speaker = actual
-        Log.i(TAG, "speaker route requested=$on actual=$actual")
+        // Routing alone was not louder on the 2026-12-11 test: the
+        // voice-call stream volume stayed at the earpiece level.
+        // Speaker on raises STREAM_VOICE_CALL to max (saved first);
+        // earpiece/end restores the user's own volume.
+        if (actual) {
+            speakerVolumeOk = raiseSpeakerVolume()
+        } else {
+            restoreVoiceCallVolume()
+            speakerVolumeOk = false
+        }
+        runCatching { player?.setVolume(1.0f) }
+        Log.i(TAG, "speaker route requested=$on actual=$actual volumeOk=$speakerVolumeOk")
         return actual
+    }
+
+    private fun raiseSpeakerVolume(): Boolean = runCatching {
+        val stream = AudioManager.STREAM_VOICE_CALL
+        if (savedVoiceCallVolume == null) {
+            savedVoiceCallVolume = audioManager.getStreamVolume(stream)
+        }
+        val max = audioManager.getStreamMaxVolume(stream)
+        audioManager.setStreamVolume(stream, max, 0)
+        audioManager.getStreamVolume(stream) >= max
+    }.getOrDefault(false)
+
+    private fun restoreVoiceCallVolume() {
+        val saved = savedVoiceCallVolume ?: return
+        savedVoiceCallVolume = null
+        runCatching {
+            audioManager.setStreamVolume(AudioManager.STREAM_VOICE_CALL, saved, 0)
+        }
     }
 
     /** Route call audio; returns true when loudspeaker is in effect. */
@@ -257,6 +293,8 @@ class CocoVoiceSession(
         runCatching { player?.release() }
         player = null
         speaker = false
+        speakerVolumeOk = false
+        restoreVoiceCallVolume()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             runCatching { audioManager.clearCommunicationDevice() }
         }

@@ -48,6 +48,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import app.nectarlink.android.R
 import app.nectarlink.android.ui.Preferences
 import app.nectarlink.android.ui.theme.NectarlinkTheme
@@ -70,8 +71,22 @@ import org.json.JSONObject
  * hand, so the phone test is self-contained.
  */
 class CocoCallActivity : ComponentActivity() {
+    // Talkback recognizer lives here, in the foreground Activity.
+    // Creating SpeechRecognizer from the Service closed the app on
+    // the 2026-12-11 device test; the service only posts a
+    // CocoListenRequest and receives partial/final/error callbacks.
+    private var talkRecognizer: CocoSpeechRecognizer? = null
+    private var activeListenNonce: Long = -1L
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CocoCrashLog.install(this)
+        lifecycleScope.launch {
+            CocoCallState.listenRequest.collect { request ->
+                runCatching { onListenRequest(request) }
+                    .onFailure { CocoCrashLog.record(this@CocoCallActivity, "listen-request", it) }
+            }
+        }
         window.addFlags(
             WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
                 WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
@@ -141,6 +156,48 @@ class CocoCallActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun onListenRequest(request: CocoListenRequest?) {
+        if (request == null) {
+            activeListenNonce = -1L
+            talkRecognizer?.stop()
+            return
+        }
+        if (isFinishing || isDestroyed) return
+        if (request.nonce == activeListenNonce) return
+        activeListenNonce = request.nonce
+        // Fresh recognizer per request so callbacks bind to this
+        // callId/language, never a stale one. Old one is stopped.
+        talkRecognizer?.stop()
+        talkRecognizer = CocoSpeechRecognizer(
+            context = this,
+            onPartial = { CocoCallService.onTalkPartial(it) },
+            onFinal = { text ->
+                CocoCallService.onTalkFinal(request.callId, text, request.language)
+            },
+            onError = { CocoCallService.onTalkError(it) },
+        )
+        talkRecognizer?.start(request.language)
+    }
+
+    override fun onStop() {
+        // Screen off / backgrounded mid-call: listening stops
+        // gracefully; the request stays posted and onStart retries.
+        talkRecognizer?.stop()
+        activeListenNonce = -1L
+        super.onStop()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        CocoCallState.listenRequest.value?.let { onListenRequest(it) }
+    }
+
+    override fun onDestroy() {
+        talkRecognizer?.stop()
+        talkRecognizer = null
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -464,6 +521,16 @@ private fun SetupScreen(
                         }) { Text(label) }
                     }
                 }
+        }
+        val lastError = CocoCrashLog.lastError(settingsContext)
+        if (lastError.isNotEmpty()) {
+            Spacer(Modifier.height(24.dp))
+            Text(
+                text = "Last error:\n$lastError",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                textAlign = TextAlign.Center,
+            )
         }
         Spacer(Modifier.height(24.dp))
         Text(

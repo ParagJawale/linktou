@@ -55,13 +55,14 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
     private var currentCallId: String? = null
     private var ringExpiryJob: Job? = null
     private var answerTimeoutJob: Job? = null
-    private var recognizer: CocoSpeechRecognizer? = null
     private var listenJob: Job? = null
+    private var listenNonce = 0L
     private var consecutiveListenErrors = 0
     private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onCreate() {
         super.onCreate()
+        CocoCrashLog.install(this)
         instance = this
     }
 
@@ -382,22 +383,21 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
             CocoCallState.set(state.copy(listening = false, statusText = "Muted"))
             return
         }
+        // The recognizer is owned by CocoCallActivity (foreground
+        // Activity context). Creating SpeechRecognizer from this
+        // Service closed the app on the 2026-12-11 device test.
         val language = CocoSettings(this).speechLanguage
-        val rec = recognizer ?: CocoSpeechRecognizer(
-            context = this,
-            onPartial = { partial -> onPartialTranscript(partial) },
-            onFinal = { text -> onFinalTranscript(callId, text, language) },
-            onError = { error -> onListenError(error) },
-        ).also { recognizer = it }
         CocoCallState.set(
             state.copy(listening = true, statusText = "Listening… speak now"),
         )
-        rec.start(language)
+        CocoCallState.setListenRequest(
+            CocoListenRequest(callId, language, ++listenNonce),
+        )
     }
 
     private fun stopListening(cancelScheduled: Boolean = false) {
         if (cancelScheduled) listenJob?.cancel()
-        recognizer?.stop()
+        CocoCallState.setListenRequest(null)
         val state = CocoCallState.state.value
         if (state is CocoCallUiState.InCall && state.listening) {
             CocoCallState.set(state.copy(listening = false))
@@ -415,6 +415,7 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
     }
 
     private fun onFinalTranscript(callId: String, text: String, language: String) {
+        CocoCallState.setListenRequest(null)
         if (currentCallId != callId) return
         consecutiveListenErrors = 0
         val clean = text.trim().take(MAX_TRANSCRIPT_CHARS)
@@ -437,6 +438,7 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
     }
 
     private fun onListenError(error: Int) {
+        CocoCallState.setListenRequest(null)
         if (currentCallId == null) return
         val state = CocoCallState.state.value as? CocoCallUiState.InCall ?: return
         consecutiveListenErrors += 1
@@ -454,6 +456,7 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
             else -> "Talkback listening failed. Retrying…"
         }
         Log.w(TAG, "talkback recognizer error $error (x$consecutiveListenErrors)")
+        client?.sendClientError("recognizer_error_$error")
         CocoCallState.set(state.copy(listening = false, statusText = message))
         if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ||
             error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
@@ -638,14 +641,20 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
         }
 
         fun setSpeaker(on: Boolean) {
-            val actual = instance?.session?.setSpeaker(on) ?: false
+            val sess = instance?.session
+            val actual = sess?.setSpeaker(on) ?: false
+            val volumeOk = sess?.speakerVolumeOk ?: false
             val state = CocoCallState.state.value
             if (state is CocoCallUiState.InCall) {
                 CocoCallState.set(
                     state.copy(
                         speaker = actual,
-                        routeError = if (actual == on) "" else
-                            "Speaker routing failed on this phone",
+                        routeError = when {
+                            actual != on -> "Speaker routing failed on this phone"
+                            actual && !volumeOk ->
+                                "Speaker on, volume could not be raised"
+                            else -> ""
+                        },
                         statusText = if (actual) "Speaker on" else "Earpiece",
                     ),
                 )
@@ -654,6 +663,19 @@ class CocoCallService : Service(), CocoVoiceClient.Listener {
 
         fun talkNow() {
             instance?.talkNow()
+        }
+
+        /** Talkback callbacks from the Activity-owned recognizer. */
+        fun onTalkPartial(partial: String) {
+            instance?.onPartialTranscript(partial)
+        }
+
+        fun onTalkFinal(callId: String, text: String, language: String) {
+            instance?.onFinalTranscript(callId, text, language)
+        }
+
+        fun onTalkError(error: Int) {
+            instance?.onListenError(error)
         }
     }
 }

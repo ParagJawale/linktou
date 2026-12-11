@@ -39,6 +39,11 @@ sealed interface CocoBridgeStatus {
     data object Unreachable : CocoBridgeStatus
 }
 
+/** Service asks the foreground call Activity to run speech recognition.
+ * SpeechRecognizer must be owned by an Activity context: creating it
+ * from the Service closed the app on the 2026-12-11 device test. */
+data class CocoListenRequest(val callId: String, val language: String, val nonce: Long)
+
 /** Process-local call state, shared by the service and the call screen. */
 object CocoCallState {
     private val _state = MutableStateFlow<CocoCallUiState>(CocoCallUiState.Idle)
@@ -53,5 +58,12 @@ object CocoCallState {
 
     fun setBridge(next: CocoBridgeStatus) {
         _bridge.value = next
+    }
+
+    private val _listenRequest = MutableStateFlow<CocoListenRequest?>(null)
+    val listenRequest: StateFlow<CocoListenRequest?> = _listenRequest.asStateFlow()
+
+    fun setListenRequest(next: CocoListenRequest?) {
+        _listenRequest.value = next
     }
 }

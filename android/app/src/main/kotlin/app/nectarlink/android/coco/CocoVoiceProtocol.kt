@@ -37,6 +37,8 @@ object CocoVoiceProtocol {
     const val AUDIO_CONFIG = "audio_config"
     /** Phone -> server: on-device STT final transcript for the active call. */
     const val TRANSCRIPT_UP = "transcript"
+    /** Phone -> server: non-fatal client error code, no personal data. */
+    const val CLIENT_ERROR = "client_error"
 
     // Message types, server -> phone.
     const val HELLO_OK = "hello_ok"

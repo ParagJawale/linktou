@@ -381,6 +381,21 @@ class ServerTest(unittest.TestCase):
         phone.send_json({"t": "end", "call_id": call_id, "reason": "done"})
         phone.close()
 
+    def test_client_error_logged_not_fatal(self):
+        phone, call_id = self._answered_call(tier=2)
+        phone.send_json({"t": "client_error", "code": "recognizer_error_7<script>"})
+        time.sleep(0.3)
+        # Call untouched and still usable afterwards.
+        status, body = http("GET", f"/call/{call_id}")
+        self.assertEqual(body["call"]["state"], "active")
+        self.assertEqual(body["call"]["transcript"], [])
+        phone.send_json({"t": "transcript", "call_id": call_id,
+                         "text": "allow", "language": "en-IN", "final": True})
+        allow = phone.wait_for("voice_allow")
+        self.assertIsNotNone(allow)
+        phone.send_json({"t": "end", "call_id": call_id, "reason": "done"})
+        phone.close()
+
     def wait_no_phone(self, timeout=5.0):
         end = time.time() + timeout
         while time.time() < end:

@@ -172,6 +172,11 @@ class CocoVoiceClient(
             put("final", true)
         })
 
+    fun sendClientError(code: String) = sendJson(JSONObject().apply {
+        put("t", CocoVoiceProtocol.CLIENT_ERROR)
+        put("code", code.take(64))
+    })
+
     fun talkStart() = sendJson(JSONObject().apply { put("t", CocoVoiceProtocol.TALK_START) })
     fun talkEnd() = sendJson(JSONObject().apply { put("t", CocoVoiceProtocol.TALK_END) })
 

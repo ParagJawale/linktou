@@ -900,6 +900,13 @@ class PhoneConnection:
                 return False
             self.handle_user_text(self.call, text)
             return True
+        elif t == "client_error":
+            # Non-fatal phone-side error (e.g. recognizer failure).
+            # Code only, sanitised; never text/transcript/token.
+            code = re.sub(r"[^A-Za-z0-9_-]", "", str(msg.get("code", "")))[:64]
+            log("client_error", code=code or "unknown",
+                call_id=self.call.call_id if self.call else None)
+            return False
         elif t == "inject_transcript":
             if not self.cfg.allow_test_inject:
                 self.send({"t": "error", "code": "FORBIDDEN"})
