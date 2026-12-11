@@ -532,7 +532,18 @@
         <service
             android:name=".coco.CocoCallService"
             android:exported="false"
-            android:foregroundServiceType="microphone|phoneCall" />
+            android:foregroundServiceType="connectedDevice|microphone|phoneCall" />
+
+        <!-- Coco call bridge back after restart or update, so Coco can ring
+             without the app being opened first. No-op before setup. -->
+        <receiver
+            android:name=".coco.CocoBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Companion Device Manager service: woken by Android when a paired PC's
              BLE proximity beacon appears nearby. -->

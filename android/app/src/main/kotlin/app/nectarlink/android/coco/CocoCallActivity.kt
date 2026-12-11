@@ -66,26 +66,20 @@ class CocoCallActivity : ComponentActivity() {
         )
         val preferences = Preferences(this)
         val activity = this
+        // Setup is shown when asked for (Settings entry, bridge
+        // notification) or when no host is configured yet. It is never
+        // an endless Connecting screen.
+        val openSetup = intent?.getBooleanExtra(EXTRA_SETUP, false) == true ||
+            !CocoSettings(this).configured
         setContent {
             val appearance by preferences.appearance.collectAsStateWithLifecycle()
             NectarlinkTheme(appearance = appearance) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     val state by CocoCallState.state.collectAsStateWithLifecycle()
+                    val bridge by CocoCallState.bridge.collectAsStateWithLifecycle()
+                    var showSetup by remember { mutableStateOf(openSetup) }
+                    var showStatus by remember { mutableStateOf(false) }
                     when (val s = state) {
-                        is CocoCallUiState.NeedsSetup -> SetupScreen(
-                            reason = s.reason,
-                            onSave = { host, port, token ->
-                                CocoSettings(activity).apply {
-                                    this.host = host
-                                    this.port = port
-                                    this.token = token
-                                }
-                                CocoCallState.set(CocoCallUiState.Idle)
-                                CocoCallService.startTalk(activity)
-                                finish()
-                            },
-                            onClose = { finish() },
-                        )
                         is CocoCallUiState.Ringing -> RingingScreen(
                             ring = s.ring,
                             onAnswer = { CocoCallService.answer(activity) },
@@ -95,18 +89,54 @@ class CocoCallActivity : ComponentActivity() {
                             state = s,
                             onEnd = { CocoCallService.end(activity) },
                         )
-                        is CocoCallUiState.Ended -> EndedScreen(
-                            reason = s.reason,
-                            onClose = { finish() },
-                        )
-                        else -> ConnectingScreen(onClose = { finish() })
+                        else -> when {
+                            showSetup || s is CocoCallUiState.NeedsSetup -> {
+                                val settings = CocoSettings(activity)
+                                SetupScreen(
+                                    reason = (s as? CocoCallUiState.NeedsSetup)?.reason ?: "edit",
+                                    initialHost = settings.host,
+                                    initialPort = settings.port,
+                                    initialToken = settings.token,
+                                    onSave = { host, port, token ->
+                                        CocoSettings(activity).apply {
+                                            this.host = host
+                                            this.port = port
+                                            this.token = token
+                                        }
+                                        CocoCallState.set(CocoCallUiState.Idle)
+                                        // Bridge starts now; stay on screen
+                                        // showing its real status, with Close.
+                                        CocoCallService.restartBridge(activity)
+                                        showSetup = false
+                                        showStatus = true
+                                    },
+                                    onClose = { finish() },
+                                )
+                            }
+                            s is CocoCallUiState.Ended && !showStatus -> EndedScreen(
+                                reason = s.reason,
+                                onClose = { finish() },
+                            )
+                            else -> BridgeStatusScreen(
+                                status = bridge,
+                                onEditSetup = { showSetup = true },
+                                onClose = { finish() },
+                            )
+                        }
                     }
                 }
             }
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_SETUP, false)) recreate()
+    }
+
     companion object {
+        private const val EXTRA_SETUP = "coco_setup"
         private const val EXTRA_CALL_ID = "call_id"
         private const val EXTRA_TEXT = "text"
         private const val EXTRA_SOURCE = "source"
@@ -124,8 +154,9 @@ class CocoCallActivity : ComponentActivity() {
             }
         }
 
+        /** Opens the one-time setup / bridge status screen. */
         fun setupIntent(context: Context): Intent {
-            return intent(context)
+            return intent(context).putExtra(EXTRA_SETUP, true)
         }
     }
 }
@@ -242,14 +273,34 @@ private fun EndedScreen(reason: String, onClose: () -> Unit) {
 }
 
 @Composable
-private fun ConnectingScreen(onClose: () -> Unit) {
+private fun BridgeStatusScreen(
+    status: CocoBridgeStatus,
+    onEditSetup: () -> Unit,
+    onClose: () -> Unit,
+) {
     Column(
         modifier = Modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(stringResource(R.string.coco_connecting), style = MaterialTheme.typography.bodyLarge)
+        Avatar()
         Spacer(Modifier.height(24.dp))
+        Text(
+            text = stringResource(
+                when (status) {
+                    CocoBridgeStatus.Connected -> R.string.coco_bridge_connected
+                    CocoBridgeStatus.Connecting -> R.string.coco_bridge_connecting
+                    CocoBridgeStatus.Unreachable -> R.string.coco_bridge_unreachable
+                    CocoBridgeStatus.Off -> R.string.coco_bridge_off
+                },
+            ),
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(24.dp))
+        FilledTonalButton(onClick = onEditSetup) {
+            Text(stringResource(R.string.coco_setup_edit))
+        }
         TextButton(onClick = onClose) {
             Text(stringResource(R.string.coco_close))
         }
@@ -257,10 +308,17 @@ private fun ConnectingScreen(onClose: () -> Unit) {
 }
 
 @Composable
-private fun SetupScreen(reason: String, onSave: (String, Int, String) -> Unit, onClose: () -> Unit) {
-    var host by remember { mutableStateOf("") }
-    var port by remember { mutableStateOf(CocoVoiceProtocol.DEFAULT_PORT.toString()) }
-    var token by remember { mutableStateOf("") }
+private fun SetupScreen(
+    reason: String,
+    initialHost: String,
+    initialPort: Int,
+    initialToken: String,
+    onSave: (String, Int, String) -> Unit,
+    onClose: () -> Unit,
+) {
+    var host by remember(initialHost) { mutableStateOf(initialHost) }
+    var port by remember(initialPort) { mutableStateOf(initialPort.toString()) }
+    var token by remember(initialToken) { mutableStateOf(initialToken) }
     Column(
         modifier = Modifier
             .fillMaxSize()

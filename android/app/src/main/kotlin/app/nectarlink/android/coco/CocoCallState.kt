@@ -12,7 +12,7 @@ sealed interface CocoCallUiState {
     data class Ringing(val ring: CocoVoiceProtocol.Ring) : CocoCallUiState
     data class InCall(
         val callId: String,
-        val mode: String, // "call" (Coco rang) or "talk" (push-to-talk)
+        val mode: String, // "call" (Coco rang); legacy "talk" sessions still render
         val speakingText: String = "",
         val transcript: String = "",
         val muted: Boolean = false,
@@ -23,12 +23,30 @@ sealed interface CocoCallUiState {
     data class NeedsSetup(val reason: String) : CocoCallUiState
 }
 
+/** Idle bridge connection status, shown honestly on the setup/status screen. */
+sealed interface CocoBridgeStatus {
+    /** Not configured, or stopped from the notification. */
+    data object Off : CocoBridgeStatus
+    data object Connecting : CocoBridgeStatus
+    /** Connected: Coco can ring this phone. */
+    data object Connected : CocoBridgeStatus
+    /** Last attempt failed; the bridge keeps retrying with backoff. */
+    data object Unreachable : CocoBridgeStatus
+}
+
 /** Process-local call state, shared by the service and the call screen. */
 object CocoCallState {
     private val _state = MutableStateFlow<CocoCallUiState>(CocoCallUiState.Idle)
     val state: StateFlow<CocoCallUiState> = _state.asStateFlow()
 
+    private val _bridge = MutableStateFlow<CocoBridgeStatus>(CocoBridgeStatus.Off)
+    val bridge: StateFlow<CocoBridgeStatus> = _bridge.asStateFlow()
+
     fun set(next: CocoCallUiState) {
         _state.value = next
+    }
+
+    fun setBridge(next: CocoBridgeStatus) {
+        _bridge.value = next
     }
 }

@@ -530,7 +530,7 @@
     <!-- Coco call bridge. -->
     <string name="channel_coco_bridge">Coco call bridge</string>
     <string name="channel_coco_call">Coco calls</string>
-    <string name="coco_talk">Talk to Coco</string>
+
     <string name="coco_bridge_title">Coco call bridge on</string>
     <string name="coco_bridge_text">Coco can call this phone with updates.</string>
     <string name="coco_bridge_stop">Stop</string>
@@ -547,7 +547,7 @@
     <string name="coco_connecting">Connecting to Coco…</string>
     <string name="coco_call_declined">Call declined.</string>
     <string name="coco_call_missed">Missed call from Coco.</string>
-    <string name="coco_call_dropped">Call dropped. Tap Talk to Coco to rejoin.</string>
+    <string name="coco_call_dropped">Call dropped.</string>
     <string name="coco_call_ended">Call ended.</string>
     <string name="coco_setup_title">Set up Coco calls</string>
     <string name="coco_setup_text">Enter where the Coco voice server runs. Usually the VPS Tailscale address, or the PC Tailscale address.</string>
@@ -556,6 +556,11 @@
     <string name="coco_setup_port">Port</string>
     <string name="coco_setup_token">Server token</string>
     <string name="coco_setup_save">Save and connect</string>
+    <string name="coco_setup_edit">Edit setup</string>
+    <string name="coco_bridge_connected">Connected. Coco can call this phone.</string>
+    <string name="coco_bridge_connecting">Connecting to the Coco voice server...</string>
+    <string name="coco_bridge_unreachable">Could not reach the voice server. The bridge keeps retrying; check the host and port in setup.</string>
+    <string name="coco_bridge_off">Coco call bridge is off. Save setup to turn it on.</string>
     <string name="mic_pc_toggle">Use this phone as a microphone</string>
     <string name="mic_pc_toggle_hint">On by default. This PC can ask for the microphone. It only turns on when you tap Start.</string>
     <string name="channel_unlock_requests">Unlocking your PC</string>
