@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cleartext HTTP is permitted only to the Coco voice server on the
+     tailnet (pairing endpoint). Everything else stays HTTPS-only.
+     The tailnet itself is WireGuard-encrypted, so this is not plaintext
+     on the open internet. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">100.64.242.105</domain>
+        <domain includeSubdomains="false">100.108.233.59</domain>
+    </domain-config>
+</network-security-config>

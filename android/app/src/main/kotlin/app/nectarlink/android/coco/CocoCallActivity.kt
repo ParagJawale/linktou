@@ -21,9 +21,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -34,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +51,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.nectarlink.android.R
 import app.nectarlink.android.ui.Preferences
 import app.nectarlink.android.ui.theme.NectarlinkTheme
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONException
+import org.json.JSONObject
 
 /**
  * The full-screen Coco call screen: ringing, in-call, and first-run setup.
@@ -54,7 +66,8 @@ import app.nectarlink.android.ui.theme.NectarlinkTheme
  * Ringing shows Coco's avatar, the update in one short line, Answer and
  * Decline. In-call shows the live line, a timer, End, Mute and Speaker.
  * When the voice server is not set up yet, it shows the setup form
- * instead (host, port, token) so the phone test is self-contained.
+ * instead: pair with a 6-digit code from Coco, or enter the token by
+ * hand, so the phone test is self-contained.
  */
 class CocoCallActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -316,14 +329,26 @@ private fun SetupScreen(
     onSave: (String, Int, String) -> Unit,
     onClose: () -> Unit,
 ) {
-    var host by remember(initialHost) { mutableStateOf(initialHost) }
-    var port by remember(initialPort) { mutableStateOf(initialPort.toString()) }
+    var host by remember(initialHost) {
+        mutableStateOf(initialHost.ifBlank { DEFAULT_COCO_HOST })
+    }
+    var port by remember(initialPort) {
+        mutableStateOf(
+            (if (initialPort in 1..65535) initialPort else CocoVoiceProtocol.DEFAULT_PORT).toString(),
+        )
+    }
     var token by remember(initialToken) { mutableStateOf(initialToken) }
+    var code by remember { mutableStateOf("") }
+    var pairing by remember { mutableStateOf(false) }
+    var pairError by remember { mutableStateOf<Int?>(null) }
+    var showManual by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     Column(
         modifier = Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(32.dp),
+            .padding(32.dp)
+            .verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -343,38 +368,202 @@ private fun SetupScreen(
         Spacer(Modifier.height(24.dp))
         OutlinedTextField(
             value = host,
-            onValueChange = { host = it },
+            onValueChange = {
+                host = it
+                pairError = null
+            },
             label = { Text(stringResource(R.string.coco_setup_host)) },
             singleLine = true,
+            enabled = !pairing,
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             value = port,
-            onValueChange = { port = it.filter(Char::isDigit) },
+            onValueChange = {
+                port = it.filter(Char::isDigit)
+                pairError = null
+            },
             label = { Text(stringResource(R.string.coco_setup_port)) },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = token,
-            onValueChange = { token = it },
-            label = { Text(stringResource(R.string.coco_setup_token)) },
-            visualTransformation = PasswordVisualTransformation(),
-            singleLine = true,
+            enabled = !pairing,
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(24.dp))
+        Text(
+            text = stringResource(R.string.coco_setup_pair_text),
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(8.dp))
+        val pairErrorRes = pairError
+        OutlinedTextField(
+            value = code,
+            onValueChange = {
+                code = it.filter(Char::isDigit).take(6)
+                pairError = null
+            },
+            label = { Text(stringResource(R.string.coco_pair_code)) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            singleLine = true,
+            enabled = !pairing,
+            isError = pairErrorRes != null,
+            supportingText = if (pairErrorRes != null) {
+                {
+                    Text(
+                        text = stringResource(pairErrorRes),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            } else {
+                null
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(16.dp))
         Button(
-            onClick = { onSave(host, port.toIntOrNull() ?: CocoVoiceProtocol.DEFAULT_PORT, token) },
-            enabled = host.isNotBlank(),
+            onClick = {
+                if (pairing) return@Button
+                val pairHost = host.trim()
+                val pairPort = port.toIntOrNull() ?: CocoVoiceProtocol.DEFAULT_PORT
+                val pairCode = code
+                pairing = true
+                pairError = null
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        pairWithCoco(pairHost, pairPort, pairCode)
+                    }
+                    pairing = false
+                    when (result) {
+                        is CocoPairResult.Success -> onSave(result.host, result.port, result.token)
+                        CocoPairResult.WrongCode -> pairError = R.string.coco_pair_failed
+                        CocoPairResult.Unreachable -> pairError = R.string.coco_pair_unreachable
+                        CocoPairResult.Failed -> pairError = R.string.coco_pair_failed
+                    }
+                }
+            },
+            enabled = code.length == 6 && host.isNotBlank() && !pairing,
         ) {
-            Text(stringResource(R.string.coco_setup_save))
+            if (pairing) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    strokeWidth = 2.dp,
+                )
+                Spacer(Modifier.size(8.dp))
+                Text(stringResource(R.string.coco_pairing))
+            } else {
+                Text(stringResource(R.string.coco_pair_button))
+            }
         }
-        TextButton(onClick = onClose) {
+        Spacer(Modifier.height(8.dp))
+        TextButton(
+            onClick = { showManual = !showManual },
+            enabled = !pairing,
+        ) {
+            Text(
+                stringResource(
+                    if (showManual) R.string.coco_setup_manual_hide else R.string.coco_setup_manual,
+                ),
+            )
+        }
+        if (showManual) {
+            OutlinedTextField(
+                value = token,
+                onValueChange = { token = it },
+                label = { Text(stringResource(R.string.coco_setup_token)) },
+                visualTransformation = PasswordVisualTransformation(),
+                singleLine = true,
+                enabled = !pairing,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(16.dp))
+            Button(
+                onClick = {
+                    onSave(
+                        host.trim(),
+                        port.toIntOrNull() ?: CocoVoiceProtocol.DEFAULT_PORT,
+                        token.trim(),
+                    )
+                },
+                enabled = host.isNotBlank() && !pairing,
+            ) {
+                Text(stringResource(R.string.coco_setup_save))
+            }
+        }
+        TextButton(onClick = onClose, enabled = !pairing) {
             Text(stringResource(R.string.coco_close))
         }
+    }
+}
+
+/** The production voice server (VPS Tailscale address), prefilled on first setup. */
+private const val DEFAULT_COCO_HOST = "100.64.242.105"
+
+private sealed interface CocoPairResult {
+    data class Success(val host: String, val port: Int, val token: String) : CocoPairResult
+    data object WrongCode : CocoPairResult
+    data object Unreachable : CocoPairResult
+    data object Failed : CocoPairResult
+}
+
+/**
+ * Exchanges a 6-digit pairing code for the server token:
+ * POST http://host:port/pair {"code":"123456"} answers
+ * {"ok":true,"token":...,"host":...,"port":...}, or a generic 401 for a
+ * wrong or expired code. Blocking; call on an IO dispatcher.
+ */
+private fun pairWithCoco(host: String, port: Int, code: String): CocoPairResult {
+    val cleanHost = host.trim()
+        .removePrefix("http://")
+        .removePrefix("https://")
+        .substringBefore('/')
+        .trim()
+    if (cleanHost.isEmpty()) return CocoPairResult.Unreachable
+    val connection = try {
+        (URL("http", cleanHost, port, "/pair").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 10_000
+            readTimeout = 10_000
+            instanceFollowRedirects = false
+            requestMethod = "POST"
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("Accept", "application/json")
+        }
+    } catch (_: IOException) {
+        return CocoPairResult.Unreachable
+    }
+    try {
+        val body = JSONObject().put("code", code).toString().toByteArray(Charsets.UTF_8)
+        connection.setFixedLengthStreamingMode(body.size)
+        connection.outputStream.use { it.write(body) }
+        return when (connection.responseCode) {
+            HttpURLConnection.HTTP_OK -> {
+                val text = connection.inputStream.use { input ->
+                    String(input.readBytes(), Charsets.UTF_8)
+                }
+                val json = JSONObject(text)
+                val token = json.optString("token")
+                if (!json.optBoolean("ok", true) || token.isBlank()) {
+                    CocoPairResult.Failed
+                } else {
+                    val answerPort = json.optInt("port", port)
+                    CocoPairResult.Success(
+                        host = json.optString("host").ifBlank { cleanHost },
+                        port = if (answerPort in 1..65535) answerPort else port,
+                        token = token,
+                    )
+                }
+            }
+            HttpURLConnection.HTTP_UNAUTHORIZED -> CocoPairResult.WrongCode
+            else -> CocoPairResult.Failed
+        }
+    } catch (_: JSONException) {
+        return CocoPairResult.Failed
+    } catch (_: IOException) {
+        return CocoPairResult.Unreachable
+    } finally {
+        connection.disconnect()
     }
 }
