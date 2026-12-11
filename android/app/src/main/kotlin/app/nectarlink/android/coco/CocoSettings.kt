@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package app.nectarlink.android.coco
+
+import android.content.Context
+
+/**
+ * Where the Coco voice server lives. Kept in plain SharedPreferences on
+ * purpose: host and port are connection settings, not secrets. The token
+ * is a bearer token for the voice server only (same token as the server's
+ * COCO_VOICE_TOKEN); it is never logged.
+ *
+ * Defaults: no host, so the bridge stays off until Pollar enters one.
+ * Production host is the VPS Tailscale IP (100.64.242.105) or the PC
+ * Tailscale IP when the server runs on the PC next to bridge.js.
+ */
+class CocoSettings(context: Context) {
+    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    var host: String
+        get() = prefs.getString(KEY_HOST, "") ?: ""
+        set(value) { prefs.edit().putString(KEY_HOST, value.trim()).apply() }
+
+    var port: Int
+        get() = prefs.getInt(KEY_PORT, CocoVoiceProtocol.DEFAULT_PORT)
+        set(value) { prefs.edit().putInt(KEY_PORT, value).apply() }
+
+    var token: String
+        get() = prefs.getString(KEY_TOKEN, "") ?: ""
+        set(value) { prefs.edit().putString(KEY_TOKEN, value).apply() }
+
+    /** True once a host is set; the bridge does nothing before that. */
+    val configured: Boolean get() = host.isNotBlank()
+
+    /** The voice TCP port: HTTP is on [port], voice is on port + 1. */
+    val voicePort: Int get() = port + 1
+
+    companion object {
+        private const val PREFS = "coco_voice"
+        private const val KEY_HOST = "host"
+        private const val KEY_PORT = "port"
+        private const val KEY_TOKEN = "token"
+    }
+}

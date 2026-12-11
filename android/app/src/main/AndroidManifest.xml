@@ -22,6 +22,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Voice recorder to PC while the screen is off or the app is in the background. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
     <!-- Streaming the camera to a PC as a webcam while the app is in the background. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <!-- Voice recordings and voice typing for a PC (asked in context) and the
@@ -186,6 +187,18 @@
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTask"
+            android:taskAffinity="" />
+
+        <!-- Coco calls Pollar (docs/protocol/coco-call.md). Full-screen
+             incoming-call screen, shown over the lock screen. -->
+        <activity
+            android:name=".coco.CocoCallActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:showOnLockScreen="true"
+            android:turnScreenOn="true"
+            android:configChanges="orientation|screenSize|keyboardHidden"
             android:taskAffinity="" />
 
         <!-- Sending text to the PC: shared from other apps, or the clipboard
@@ -511,6 +524,15 @@
             android:name=".calls.CallAudioService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+
+        <!-- Coco call bridge (docs/protocol/coco-call.md): keeps one
+             connection to the Coco voice server and rings the phone
+             when Coco has an update. Microphone for the voice session;
+             phoneCall for the full-screen incoming-call UI. -->
+        <service
+            android:name=".coco.CocoCallService"
+            android:exported="false"
+            android:foregroundServiceType="microphone|phoneCall" />
 
         <!-- Companion Device Manager service: woken by Android when a paired PC's
              BLE proximity beacon appears nearby. -->

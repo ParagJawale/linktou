@@ -1062,6 +1062,7 @@ private fun App(
                     ) { shownTab ->
                         when (shownTab) {
                             Tab.Home -> saveableStateHolder.SaveableStateProvider("tab_home") {
+                                Box(modifier = Modifier.fillMaxSize()) {
                                 HomeScreen(
                                     state = state,
                                     showNowPlaying = showNowPlaying,
@@ -1240,6 +1241,10 @@ private fun App(
                                     onShowUndoSnackbar = showUndoSnackbar,
                                     modifier = Modifier.fillMaxSize(),
                                 )
+                                app.nectarlink.android.coco.CocoTalkFab(
+                                    modifier = Modifier.align(Alignment.BottomEnd),
+                                )
+                                }
                             }
                             Tab.Settings -> saveableStateHolder.SaveableStateProvider("tab_settings") {
                                 var relaySettingsOpen by remember { mutableStateOf(false) }

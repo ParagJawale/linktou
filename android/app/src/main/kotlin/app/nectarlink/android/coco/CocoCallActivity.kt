@@ -1,0 +1,322 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package app.nectarlink.android.coco
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.nectarlink.android.R
+import app.nectarlink.android.ui.Preferences
+import app.nectarlink.android.ui.theme.NectarlinkTheme
+
+/**
+ * The full-screen Coco call screen: ringing, in-call, and first-run setup.
+ *
+ * Ringing shows Coco's avatar, the update in one short line, Answer and
+ * Decline. In-call shows the live line, a timer, End, Mute and Speaker.
+ * When the voice server is not set up yet, it shows the setup form
+ * instead (host, port, token) so the phone test is self-contained.
+ */
+class CocoCallActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(
+            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+        )
+        val preferences = Preferences(this)
+        val activity = this
+        setContent {
+            val appearance by preferences.appearance.collectAsStateWithLifecycle()
+            NectarlinkTheme(appearance = appearance) {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    val state by CocoCallState.state.collectAsStateWithLifecycle()
+                    when (val s = state) {
+                        is CocoCallUiState.NeedsSetup -> SetupScreen(
+                            reason = s.reason,
+                            onSave = { host, port, token ->
+                                CocoSettings(activity).apply {
+                                    this.host = host
+                                    this.port = port
+                                    this.token = token
+                                }
+                                CocoCallState.set(CocoCallUiState.Idle)
+                                CocoCallService.startTalk(activity)
+                                finish()
+                            },
+                            onClose = { finish() },
+                        )
+                        is CocoCallUiState.Ringing -> RingingScreen(
+                            ring = s.ring,
+                            onAnswer = { CocoCallService.answer(activity) },
+                            onDecline = { CocoCallService.decline(activity) },
+                        )
+                        is CocoCallUiState.InCall -> InCallScreen(
+                            state = s,
+                            onEnd = { CocoCallService.end(activity) },
+                        )
+                        is CocoCallUiState.Ended -> EndedScreen(
+                            reason = s.reason,
+                            onClose = { finish() },
+                        )
+                        else -> ConnectingScreen(onClose = { finish() })
+                    }
+                }
+            }
+        }
+    }
+
+    companion object {
+        private const val EXTRA_CALL_ID = "call_id"
+        private const val EXTRA_TEXT = "text"
+        private const val EXTRA_SOURCE = "source"
+        private const val EXTRA_TIER = "tier"
+
+        fun intent(context: Context, ring: CocoVoiceProtocol.Ring? = null): Intent {
+            return Intent(context, CocoCallActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                ring?.let {
+                    putExtra(EXTRA_CALL_ID, it.callId)
+                    putExtra(EXTRA_TEXT, it.text)
+                    putExtra(EXTRA_SOURCE, it.source)
+                    putExtra(EXTRA_TIER, it.tier)
+                }
+            }
+        }
+
+        fun setupIntent(context: Context): Intent {
+            return intent(context)
+        }
+    }
+}
+
+@Composable
+private fun Avatar() {
+    Box(
+        modifier = Modifier
+            .size(120.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primaryContainer),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "C",
+            style = MaterialTheme.typography.displayLarge,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+        )
+    }
+}
+
+@Composable
+private fun RingingScreen(ring: CocoVoiceProtocol.Ring, onAnswer: () -> Unit, onDecline: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Avatar()
+        Spacer(Modifier.height(24.dp))
+        Text(text = stringResource(R.string.coco_call_title), style = MaterialTheme.typography.headlineMedium)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = ring.text.ifEmpty { stringResource(R.string.coco_call_text) },
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(48.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            Button(onClick = onAnswer, modifier = Modifier.size(96.dp), shape = CircleShape) {
+                Text(stringResource(R.string.coco_answer))
+            }
+            FilledTonalButton(onClick = onDecline, modifier = Modifier.size(96.dp), shape = CircleShape) {
+                Text(stringResource(R.string.coco_decline))
+            }
+        }
+    }
+}
+
+@Composable
+private fun InCallScreen(state: CocoCallUiState.InCall, onEnd: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Avatar()
+        Spacer(Modifier.height(24.dp))
+        Text(text = stringResource(R.string.coco_call_title), style = MaterialTheme.typography.headlineMedium)
+        Text(
+            text = "%02d:%02d".format(state.seconds / 60, state.seconds % 60),
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = state.speakingText.ifEmpty { state.transcript },
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(48.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            FilledTonalButton(onClick = { CocoCallService.setMuted(!state.muted) }) {
+                Text(stringResource(if (state.muted) R.string.coco_unmute else R.string.coco_mute))
+            }
+            FilledTonalButton(onClick = { CocoCallService.setSpeaker(!state.speaker) }) {
+                Text(stringResource(if (state.speaker) R.string.coco_earpiece else R.string.coco_speaker))
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = onEnd) {
+            Text(stringResource(R.string.coco_end))
+        }
+    }
+}
+
+@Composable
+private fun EndedScreen(reason: String, onClose: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = when (reason) {
+                "declined" -> stringResource(R.string.coco_call_declined)
+                "missed" -> stringResource(R.string.coco_call_missed)
+                "disconnected" -> stringResource(R.string.coco_call_dropped)
+                else -> stringResource(R.string.coco_call_ended)
+            },
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = onClose) {
+            Text(stringResource(R.string.coco_close))
+        }
+    }
+}
+
+@Composable
+private fun ConnectingScreen(onClose: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(stringResource(R.string.coco_connecting), style = MaterialTheme.typography.bodyLarge)
+        Spacer(Modifier.height(24.dp))
+        TextButton(onClick = onClose) {
+            Text(stringResource(R.string.coco_close))
+        }
+    }
+}
+
+@Composable
+private fun SetupScreen(reason: String, onSave: (String, Int, String) -> Unit, onClose: () -> Unit) {
+    var host by remember { mutableStateOf("") }
+    var port by remember { mutableStateOf(CocoVoiceProtocol.DEFAULT_PORT.toString()) }
+    var token by remember { mutableStateOf("") }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Avatar()
+        Spacer(Modifier.height(24.dp))
+        Text(text = stringResource(R.string.coco_setup_title), style = MaterialTheme.typography.headlineSmall)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = if (reason == "no_server") {
+                stringResource(R.string.coco_setup_no_server)
+            } else {
+                stringResource(R.string.coco_setup_text)
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(24.dp))
+        OutlinedTextField(
+            value = host,
+            onValueChange = { host = it },
+            label = { Text(stringResource(R.string.coco_setup_host)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = port,
+            onValueChange = { port = it.filter(Char::isDigit) },
+            label = { Text(stringResource(R.string.coco_setup_port)) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = token,
+            onValueChange = { token = it },
+            label = { Text(stringResource(R.string.coco_setup_token)) },
+            visualTransformation = PasswordVisualTransformation(),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(24.dp))
+        Button(
+            onClick = { onSave(host, port.toIntOrNull() ?: CocoVoiceProtocol.DEFAULT_PORT, token) },
+            enabled = host.isNotBlank(),
+        ) {
+            Text(stringResource(R.string.coco_setup_save))
+        }
+        TextButton(onClick = onClose) {
+            Text(stringResource(R.string.coco_close))
+        }
+    }
+}
