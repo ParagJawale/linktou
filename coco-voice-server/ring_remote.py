@@ -34,8 +34,13 @@ if status not in (200, 202) or not body.get("call_id"):
     sys.exit(1)
 cid = body["call_id"]
 seen = ""
-for _ in range(150):  # 300 s: 60 s ring + call + talkback
+for tick in range(150):  # 300 s: 60 s ring + call + talkback
     time.sleep(2)
+    if tick % 5 == 4:
+        # Heartbeat: keeps the SSH tunnel/proxy from idling out during
+        # a long call (the old helper timed out ~90 s in, call fine).
+        print(json.dumps({"event": "heartbeat", "state": seen}),
+              flush=True)
     s, b = req("GET", "/call/" + cid)
     state = (b.get("call") or {}).get("state", "")
     if state and state != seen:

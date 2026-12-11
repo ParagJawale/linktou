@@ -20,12 +20,29 @@ Wire protocol: `../docs/protocol/coco-call.md`
   triggers over SSH so the server token never leaves the VPS.
 - TCP voice sessions with the Linktou Android app: PCM s16le 16 kHz
   mono, the same framing as `call.audio`.
-- Voice pipeline: pre-rendered trigger speech (above) is live.
-  Follow-up turns still use local STT/TTS adapters; in production
-  those are NullStt/NullTts (tone only, no transcript), because a
-  substitute TTS voice is not Coco's voice. Real follow-up speech
-  and STT are phase 2. The real brain is Muse: the trigger caller supplies the update
-  text, and an optional `COCO_BRAIN_URL` webhook answers follow-up turns.
+- Voice pipeline: pre-rendered trigger speech (above) is live, and
+  follow-up replies speak in Coco's real voice two ways, never a
+  substitute TTS:
+  1. **Standard reply pack**: the built-in replies (allowed,
+     cancelled, needs PIN, noted, hello, BTC/stocks, anytime) are
+     pre-rendered on the VM by `make_reply_pack.py` into
+     `replies/*.pcm` + `manifest.json` (key -> text/file). The
+     server loads the pack at startup (`COCO_VOICE_REPLIES_DIR`,
+     default `./replies`); a missing entry falls back to the null
+     tone, never silence. Health reports `reply_pack` entries.
+  2. **Free-form reply push**: `POST /call/{id|active}/speak`
+     `{text, audio_pcm_b64?}` (Bearer auth, active call only, 15 s
+     PCM cap) speaks a rendered reply into the live call, waiting
+     for current speech to finish, recording it in the call's
+     `replies`, and resetting the no-reply timer. `speak.py` is
+     the helper: it renders on the VM and pushes over SSH so the
+     token never leaves the VPS. This is brain-in-chat, not an
+     automatic loop: Coco reads the transcript, composes, pushes.
+  Talkback transcripts arrive from Android on-device recognition;
+  server STT remains NullStt in production. An optional
+  `COCO_BRAIN_URL` webhook can answer follow-up turns (its replies
+  are free-form text, so they speak via pack exact-match or tone
+  unless pushed with audio).
 - Permission tiers 0–3 enforced in code. A voice "allow" covers only
   the one pending action just asked about. Tier 3 is never executed by
   the server; the voice allow is returned with `needs_pin: true`.
@@ -90,7 +107,7 @@ returns transcripts; its spoken replies are tones of the right duration.
 python3 -m unittest test_server -v
 ```
 
-18 tests, stdlib only: auth, trigger validation, full call flow with
+30 tests, stdlib only: auth, trigger validation, full call flow with
 voice allow, decline, push-to-talk, Tier 3 PIN rule, reply truncation,
 and pairing (success/reuse, wrong code, expiry, 5-attempt lockout,
 new code invalidates old, auth boundaries, the `pair_code.py` script,
@@ -107,6 +124,10 @@ drive it with a raw-socket phone client.
 | `pair_code.py` | Admin helper: mint a 6-digit pairing code on the running server |
 | `config.example.env` | Every setting, with the production values explained |
 | `requirements-optional.txt` | faster-whisper, Piper (both optional) |
+| `ring.py` / `ring_remote.py` | Ring helper (VM renders, VPS triggers) |
+| `speak.py` / `speak_remote.py` | Free-form reply push into a live call |
+| `make_reply_pack.py` | Renders the standard reply pack in Coco's voice |
+| `replies/` | Reply pack PCM + manifest (deploy to VPS, restart) |
 
 ## What it is not
 

@@ -97,6 +97,7 @@ def main() -> int:
                  + str(Path.home() / "workspace" / "vps-tunnel-proxy.py")
                  + " %h %p",
            "-o", "ConnectTimeout=25",
+           "-o", "StrictHostKeyChecking=accept-new",
            "-o", "ServerAliveInterval=15",
            "-o", "ServerAliveCountMax=4", VPS,
            "python3", "/opt/coco-voice-server/ring_remote.py"]
@@ -115,25 +116,59 @@ def main() -> int:
     except BrokenPipeError:
         pass
     deadline = time.time() + 330
+    # Reader thread + queue: the deadline is enforced even when no
+    # output arrives, and a terminal state line ends the helper at
+    # once instead of waiting for the SSH tunnel to close (the old
+    # helper hung ~90 s past a finished call and reported timeout).
+    import queue
+    import threading
+    lines: queue.Queue = queue.Queue()
+
+    def _reader():
+        try:
+            for raw in proc.stdout:
+                lines.put(raw)
+        except Exception:
+            pass
+        lines.put(None)
+
+    threading.Thread(target=_reader, daemon=True).start()
     try:
-        for line in proc.stdout:
-            sys.stdout.write(line.decode(errors="replace"))
-            sys.stdout.flush()
-            if time.time() > deadline:
+        while True:
+            remaining = deadline - time.time()
+            if remaining <= 0:
                 proc.kill()
                 print(json.dumps({"event": "helper_timeout"}), flush=True)
                 return 1
-        return proc.wait(timeout=15)
+            try:
+                raw = lines.get(timeout=min(remaining, 5))
+            except queue.Empty:
+                continue
+            if raw is None:
+                return proc.wait(timeout=15)
+            text = raw.decode(errors="replace")
+            sys.stdout.write(text)
+            sys.stdout.flush()
+            try:
+                event = json.loads(text)
+            except Exception:
+                continue
+            if event.get("event") == "state" and event.get("state") in (
+                    "ended", "missed", "declined"):
+                proc.kill()
+                return 0 if event["state"] == "ended" else 2
     except subprocess.TimeoutExpired:
         proc.kill()
         print(json.dumps({"event": "helper_timeout"}), flush=True)
         return 1
     finally:
         if proc.stderr:
-            err = proc.stderr.read()
+            try:
+                err = proc.stderr.read()
+            except Exception:
+                err = b""
             if err:
                 sys.stderr.write(err.decode(errors="replace")[:500])
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

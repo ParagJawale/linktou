@@ -128,9 +128,21 @@ class ServerTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         # Short ring timeout so stale-ring expiry is testable in seconds.
+        # Standard reply pack fixture: distinctive non-tone PCM for
+        # the allowed reply, so tests can prove pack audio is played.
+        import tempfile
+        cls.replies_dir = tempfile.mkdtemp(prefix="coco-replies-")
+        cls.pack_pcm = bytes((i * 53) % 241 for i in range(640 * 3))
+        with open(os.path.join(cls.replies_dir, "allowed.pcm"), "wb") as f:
+            f.write(cls.pack_pcm)
+        with open(os.path.join(cls.replies_dir, "manifest.json"), "w") as f:
+            json.dump({"replies": {"allowed": {
+                "text": "Done, noted as allowed for that one action only.",
+                "file": "allowed.pcm"}}}, f)
         env = dict(os.environ, COCO_VOICE_TOKEN=TOKEN,
                    COCO_VOICE_RING_TIMEOUT_SECONDS="2",
-                   COCO_VOICE_PAIRING_FAILURE_DELAY_SECONDS="0")
+                   COCO_VOICE_PAIRING_FAILURE_DELAY_SECONDS="0",
+                   COCO_VOICE_REPLIES_DIR=cls.replies_dir)
         cls.proc = subprocess.Popen(
             [sys.executable, SERVER, "--host", "127.0.0.1", "--port", str(HTTP_PORT),
              "--allow-test-inject"],
@@ -380,6 +392,130 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(body["call"]["transcript"], [])
         phone.send_json({"t": "end", "call_id": call_id, "reason": "done"})
         phone.close()
+
+    def test_reply_pack_plays_coco_voice_not_tone(self):
+        phone, call_id = self._answered_call(tier=2)
+        time.sleep(0.3)   # trigger tone fully received
+        offset = len(phone.pcm)
+        phone.send_json({"t": "transcript", "call_id": call_id,
+                         "text": "allow", "language": "en-IN", "final": True})
+        self.assertIsNotNone(phone.wait_for("voice_allow"))
+        deadline = time.time() + 5
+        while time.time() < deadline and \
+                bytes(phone.pcm[offset:offset + len(self.pack_pcm)]) != self.pack_pcm:
+            time.sleep(0.02)
+        self.assertEqual(
+            bytes(phone.pcm[offset:offset + len(self.pack_pcm)]),
+            self.pack_pcm)
+        status, body = http("GET", "/health")
+        self.assertEqual(body["reply_pack"], 1)
+        status, body = http("GET", f"/call/{call_id}")
+        self.assertIn("Done, noted as allowed for that one action only.",
+                      body["call"]["replies"])
+        phone.send_json({"t": "end", "call_id": call_id, "reason": "done"})
+        phone.close()
+
+    def test_missing_pack_entry_falls_back_to_tone(self):
+        # "hello" reply has no pack entry in the fixture: tone plays,
+        # speaking/speaking_end still arrive, reply is recorded.
+        phone, call_id = self._answered_call(tier=2)
+        time.sleep(0.3)
+        offset = len(phone.pcm)
+        before = len([m for m in phone.received
+                      if m.get("t") == "speaking_end"])
+        phone.send_json({"t": "transcript", "call_id": call_id,
+                         "text": "hello coco", "language": "en-IN",
+                         "final": True})
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            ends = len([m for m in phone.received
+                        if m.get("t") == "speaking_end"])
+            if ends > before and len(phone.pcm) > offset:
+                break
+            time.sleep(0.02)
+        else:
+            self.fail("fallback reply not spoken")
+        self.assertNotEqual(
+            bytes(phone.pcm[offset:offset + len(self.pack_pcm)]),
+            self.pack_pcm)
+        status, body = http("GET", f"/call/{call_id}")
+        self.assertTrue(any("Hello Pollar" in r
+                            for r in body["call"]["replies"]))
+        phone.send_json({"t": "end", "call_id": call_id, "reason": "done"})
+        phone.close()
+
+    def test_speak_endpoint_pushes_freeform_reply(self):
+        phone, call_id = self._answered_call(tier=2)
+        pcm = bytes((i * 29) % 239 for i in range(640 * 2))
+        # Auth, validation, oversize.
+        status, _ = http("POST", f"/call/{call_id}/speak",
+                         {"text": "hi"}, token=None)
+        self.assertEqual(status, 401)
+        status, _ = http("POST", f"/call/{call_id}/speak", {"text": ""})
+        self.assertEqual(status, 400)
+        status, _ = http("POST", f"/call/{call_id}/speak",
+                         {"text": "hi", "audio_pcm_b64": "!!!bad!!!"})
+        self.assertEqual(status, 400)
+        oversize = base64.b64encode(b"\x00" * (16000 * 2 * 15 + 2)).decode()
+        status, body = http("POST", f"/call/{call_id}/speak",
+                            {"text": "hi", "audio_pcm_b64": oversize})
+        self.assertEqual(status, 413)
+        self.assertEqual(body["error"]["code"], "AUDIO_TOO_LARGE")
+        status, _ = http("POST", "/call/deadbeef0000/speak",
+                         {"text": "hi"})
+        self.assertEqual(status, 404)
+        # Active push via the "active" alias plays exact PCM.
+        time.sleep(0.3)
+        offset = len(phone.pcm)
+        status, body = http("POST", "/call/active/speak", {
+            "text": "Yes Pollar, I can hear you clearly.",
+            "audio_pcm_b64": base64.b64encode(pcm).decode()})
+        self.assertEqual(status, 200)
+        self.assertEqual(body["source"], "pushed")
+        self.assertEqual(body["call_id"], call_id)
+        deadline = time.time() + 5
+        while time.time() < deadline and \
+                bytes(phone.pcm[offset:offset + len(pcm)]) != pcm:
+            time.sleep(0.02)
+        self.assertEqual(bytes(phone.pcm[offset:offset + len(pcm)]), pcm)
+        texts = [m.get("text", "") for m in phone.received
+                 if m.get("t") == "speaking"]
+        self.assertIn("Yes Pollar, I can hear you clearly.", texts)
+        status, body = http("GET", f"/call/{call_id}")
+        self.assertIn("Yes Pollar, I can hear you clearly.",
+                      body["call"]["replies"])
+        # Ended call rejects the push.
+        phone.send_json({"t": "end", "call_id": call_id, "reason": "done"})
+        self.assertIsNotNone(phone.wait_for_call("end", call_id))
+        time.sleep(0.3)
+        status, body = http("POST", f"/call/{call_id}/speak",
+                            {"text": "too late"})
+        self.assertEqual(status, 409)
+        self.assertEqual(body["error"]["code"], "NOT_ACTIVE")
+        phone.close()
+
+    def test_reply_pack_loader_missing_and_invalid(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("coco_server", SERVER)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertEqual(mod.load_reply_pack("/nonexistent-dir-xyz"), 0)
+        self.assertEqual(mod.REPLY_PACK_BY_KEY, {})
+        import tempfile
+        d = tempfile.mkdtemp(prefix="coco-replies-bad-")
+        with open(os.path.join(d, "ok.pcm"), "wb") as f:
+            f.write(b"\x01\x00" * 320)
+        with open(os.path.join(d, "manifest.json"), "w") as f:
+            json.dump({"replies": {
+                "ok": {"text": "Okay.", "file": "ok.pcm"},
+                "missing": {"text": "Gone.", "file": "nope.pcm"},
+                "escape": {"text": "Escape.", "file": "../server.py"},
+                "junk": "not-a-dict"}}, f)
+        # ../server.py basename-resolves inside the pack dir, where it
+        # does not exist, so only the valid entry loads.
+        self.assertEqual(mod.load_reply_pack(d), 1)
+        self.assertIn("ok", mod.REPLY_PACK_BY_KEY)
+        self.assertIn("Okay.", mod.REPLY_PACK_BY_TEXT)
 
     def test_client_error_logged_not_fatal(self):
         phone, call_id = self._answered_call(tier=2)

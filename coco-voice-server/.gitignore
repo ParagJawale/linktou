@@ -1,0 +1,4 @@
+# Reply pack PCM is rendered on the VM (make_reply_pack.py) and
+# deployed to the VPS; manifest.json is committed, audio is not.
+replies/*.pcm
+__pycache__/

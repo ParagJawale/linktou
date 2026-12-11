@@ -79,6 +79,13 @@ ONE_CALL_AT_A_TIME = True
 # 15 s cap keeps the base64 body inside the 1 MB JSON read limit.
 MAX_TRIGGER_AUDIO_SECONDS = 15
 MAX_TRIGGER_AUDIO_BYTES = SAMPLE_RATE * 2 * MAX_TRIGGER_AUDIO_SECONDS
+# Standard reply pack: pre-rendered Coco-voice PCM for the built-in
+# replies (make_reply_pack.py renders them on the VM, manifest.json
+# maps reply key -> {text, file}). Loaded at startup; a missing pack
+# or missing entry falls back to the local TTS tone, never silence.
+# No transcript or personal data is ever in the pack.
+DEFAULT_REPLIES_DIR = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "replies")
 
 # Pairing: a 6-digit code, minted by an authenticated caller, exchanged
 # once by the phone for the real token. Single active code, short life,
@@ -109,6 +116,8 @@ class Config:
         self.tts_engine = os.environ.get("COCO_VOICE_TTS", "auto")   # auto|piper|espeak|null
         self.piper_voice = os.environ.get("COCO_VOICE_PIPER_VOICE", "")
         self.allow_test_inject = args.allow_test_inject
+        self.replies_dir = os.environ.get(
+            "COCO_VOICE_REPLIES_DIR", DEFAULT_REPLIES_DIR)
         self.pairing = PairingManager()
         if self.host in ("0.0.0.0", "::"):
             raise SystemExit("COCO_VOICE_HOST must never be 0.0.0.0. Bind 127.0.0.1 or a Tailscale IP.")
@@ -118,7 +127,8 @@ class Config:
     def public(self) -> dict:
         return {"ok": True, "service": SERVICE, "version": VERSION,
                 "stt": STT.name, "tts": TTS.name, "active_call": REGISTRY.get_active_id(),
-                "phone_connected": REGISTRY.phone_connected()}
+                "phone_connected": REGISTRY.phone_connected(),
+                "reply_pack": len(REPLY_PACK_BY_KEY)}
 
 
 def log(event: str, **fields: object) -> None:
@@ -417,6 +427,10 @@ class Brain:
         self.webhook_url = webhook_url
 
     def reply(self, call: "CallRecord", user_text: str) -> str:
+        return self.reply_with_key(call, user_text)[0]
+
+    def reply_with_key(self, call: "CallRecord",
+                       user_text: str) -> tuple[str, str | None]:
         if self.webhook_url:
             try:
                 req = urllib.request.Request(
@@ -431,25 +445,40 @@ class Brain:
                     data = json.loads(resp.read().decode())
                 reply = str(data.get("reply", "")).strip()
                 if reply:
-                    return reply
+                    return reply, None   # free-form: no pack entry
             except Exception as exc:  # noqa: BLE001 - brain is best-effort
                 log("brain_webhook_failed", call_id=call.call_id, reason=str(exc)[:120])
         return self._local_reply(call, user_text)
 
     @staticmethod
-    def _local_reply(call: "CallRecord", user_text: str) -> str:
+    def _local_reply(call: "CallRecord",
+                     user_text: str) -> tuple[str, str | None]:
+        """Built-in replies. Every text here is in the standard reply
+        pack (make_reply_pack.py), so each is spoken in Coco's real
+        voice; the key selects the pre-rendered PCM."""
         low = user_text.lower()
         if is_deny(user_text):
-            return "Okay, cancelled. I will not do that."
+            return "Okay, cancelled. I will not do that.", "cancelled_long"
         if is_allow(user_text) and call.action_id:
-            return "Done, noted as allowed for that one action only."
+            return ("Done, noted as allowed for that one action only.",
+                    "allowed")
+        if any(w in low for w in ("can you speak", "speak now",
+                                  "hearing the tone", "only tone")):
+            return ("Yes, I can speak now. This is my real voice.",
+                    "speak_now")
+        if low.strip(" .!") in ("hello", "hi", "hello coco", "hi coco",
+                                "hey coco", "hey"):
+            return ("Hello Pollar, I can hear you. Tell me what you need.",
+                    "hello")
         if "btc" in low or "bitcoin" in low:
-            return "I will check the BTC bot and send you the latest level in chat."
+            return ("I will check the BTC bot and send you the latest "
+                    "level in chat.", "btc")
         if "stock" in low or "gail" in low:
-            return "I will check your stocks and send you the latest position in chat."
+            return ("I will check your stocks and send you the latest "
+                    "position in chat.", "stocks")
         if any(w in low for w in ("thank", "shukriya", "dhanyavad")):
-            return "Anytime."
-        return "Noted. I will send you the details in chat."
+            return "Anytime.", "anytime"
+        return "Noted. I will send you the details in chat.", "noted"
 
 
 # ---------------------------------------------------------------------------
@@ -473,6 +502,8 @@ class CallRecord:
         self.transcript: list[str] = []
         self.voice_allow: dict | None = None
         self.spoken_text: str | None = None
+        self.replies: list[str] = []   # follow-up reply texts spoken
+        self.last_activity_at = time.time()  # resets the no-reply timer
         # Pre-rendered trigger speech, memory only, cleared when the
         # call ends / is missed / declined. Never logged or persisted.
         self.audio_pcm: bytes | None = audio_pcm
@@ -482,6 +513,7 @@ class CallRecord:
             "call_id": self.call_id, "state": self.state, "source": self.source,
             "tier": self.tier, "action_id": self.action_id,
             "transcript": self.transcript, "voice_allow": self.voice_allow,
+            "replies": self.replies,
             "end_reason": self.end_reason,
         }
 
@@ -593,6 +625,76 @@ class Registry:
 REGISTRY = Registry()
 BRAIN = Brain()
 
+# Standard reply pack, loaded in main(): key -> PCM and exact text -> PCM.
+REPLY_PACK_BY_KEY: dict[str, bytes] = {}
+REPLY_PACK_BY_TEXT: dict[str, bytes] = {}
+
+
+def load_reply_pack(replies_dir: str) -> int:
+    """Load manifest.json + PCM files from replies_dir into the pack
+    globals. Missing dir/manifest/entry is not an error: that reply
+    falls back to the local TTS tone. Returns entries loaded."""
+    global REPLY_PACK_BY_KEY, REPLY_PACK_BY_TEXT
+    by_key: dict[str, bytes] = {}
+    by_text: dict[str, bytes] = {}
+    try:
+        with open(os.path.join(replies_dir, "manifest.json"),
+                  encoding="utf-8") as f:
+            manifest = json.load(f)
+    except Exception:  # noqa: BLE001 - pack is optional
+        REPLY_PACK_BY_KEY, REPLY_PACK_BY_TEXT = by_key, by_text
+        return 0
+    entries = manifest.get("replies", manifest) \
+        if isinstance(manifest, dict) else {}
+    if not isinstance(entries, dict):
+        entries = {}
+    for key, entry in entries.items():
+        if not isinstance(entry, dict):
+            continue
+        text = str(entry.get("text", "")).strip()
+        fname = os.path.basename(str(entry.get("file", "")))
+        if not text or not fname:
+            continue
+        try:
+            with open(os.path.join(replies_dir, fname), "rb") as f:
+                pcm = f.read()
+        except Exception:  # noqa: BLE001 - skip missing entry
+            continue
+        if not pcm or len(pcm) % 2 or len(pcm) > MAX_TRIGGER_AUDIO_BYTES:
+            continue
+        by_key[str(key)] = pcm
+        by_text[text] = pcm
+    REPLY_PACK_BY_KEY, REPLY_PACK_BY_TEXT = by_key, by_text
+    return len(by_key)
+
+
+def decode_audio_b64(body: dict) -> tuple[bytes | None, tuple[int, dict] | None]:
+    """Validate optional audio_pcm_b64 (trigger + speak share this):
+    base64 string, non-empty even PCM, 15 s cap. Returns
+    (pcm_or_None, error_response_or_None)."""
+    raw = body.get("audio_pcm_b64")
+    if raw is None:
+        return None, None
+    if not isinstance(raw, str):
+        return None, (400, {"ok": False, "error": {
+            "code": "INVALID_ARGUMENTS",
+            "message": "audio_pcm_b64 must be a base64 string"}})
+    if len(raw) > (MAX_TRIGGER_AUDIO_BYTES * 4 // 3) + 4:
+        return None, (413, {"ok": False, "error": {
+            "code": "AUDIO_TOO_LARGE",
+            "message": f"audio exceeds {MAX_TRIGGER_AUDIO_SECONDS}s cap"}})
+    try:
+        pcm = base64.b64decode(raw, validate=True)
+    except (binascii.Error, ValueError):
+        return None, (400, {"ok": False, "error": {
+            "code": "INVALID_ARGUMENTS",
+            "message": "audio_pcm_b64 is not valid base64"}})
+    if not pcm or len(pcm) % 2 or len(pcm) > MAX_TRIGGER_AUDIO_BYTES:
+        return None, (413, {"ok": False, "error": {
+            "code": "AUDIO_TOO_LARGE",
+            "message": f"audio exceeds {MAX_TRIGGER_AUDIO_SECONDS}s cap"}})
+    return pcm, None
+
 
 # ---------------------------------------------------------------------------
 # TCP voice protocol (phone <-> server)
@@ -638,6 +740,7 @@ class PhoneConnection:
         self.sdk = 0
         self.call: CallRecord | None = None
         self.alive = True
+        self.speaking_until = 0.0   # playback end estimate, for speak push
 
     def send(self, obj: dict) -> bool:
         try:
@@ -667,14 +770,25 @@ class PhoneConnection:
         self.send({"t": "ring", "call_id": call.call_id, "text": call.text,
                    "source": call.source, "tier": call.tier})
 
-    def speak(self, text: str, pcm: bytes | None = None) -> None:
+    def speak(self, text: str, pcm: bytes | None = None,
+              reply_key: str | None = None, record: bool = True) -> str:
         """Speak one short reply: truncated for calls, then PCM frames.
 
-        With pcm supplied (pre-rendered trigger speech in Coco's real
-        voice) those exact frames are played; without it the local TTS
-        engine is used, which in production is the null tone fallback.
+        Audio source, in order: pcm supplied by the caller (trigger
+        speech or a pushed free-form reply, both pre-rendered in
+        Coco's real voice), the standard reply pack (by reply_key,
+        then exact text), else the local TTS engine, which in
+        production is the null tone fallback. Returns the source used:
+        "pushed" | "pack" | "tone" | "failed".
         """
         short = truncate_reply(text) if self.call else text
+        source = "pushed" if pcm is not None else "tone"
+        if pcm is None and reply_key and reply_key in REPLY_PACK_BY_KEY:
+            pcm = REPLY_PACK_BY_KEY[reply_key]
+            source = "pack"
+        if pcm is None and short in REPLY_PACK_BY_TEXT:
+            pcm = REPLY_PACK_BY_TEXT[short]
+            source = "pack"
         self.send({"t": "speaking", "text": short})
         # Config first, same shape as the call.audio config packet.
         self.send({"t": "audio_config", "codec": "pcm_s16le", "rate": 16000,
@@ -684,12 +798,18 @@ class PhoneConnection:
                 pcm = TTS.speak(short)
             except Exception as exc:  # noqa: BLE001 - TTS is best-effort
                 log("tts_failed", reason=str(exc)[:120])
-                return
+                self.send({"t": "speaking_end", "duration_seconds": 0})
+                return "failed"
+        self.speaking_until = time.time() + len(pcm) / (SAMPLE_RATE * 2)
+        if self.call is not None and record:
+            self.call.replies.append(short)
+            self.call.last_activity_at = time.time()
         self.send_pcm(pcm)
         # Phone starts talkback listening after this; duration lets it
         # pace recognition after playback, not over Coco's voice.
         self.send({"t": "speaking_end",
                    "duration_seconds": round(len(pcm) / 32000, 3)})
+        return source
 
     def run_turn(self, pcm: bytes, call: CallRecord) -> None:
         """One user utterance -> STT -> brain -> spoken reply. Returns the
@@ -707,6 +827,7 @@ class PhoneConnection:
         """One user utterance, already transcribed: tier gate, then reply.
         Shared by real STT turns and test transcript injection."""
         call.transcript.append(text)
+        call.last_activity_at = time.time()
         log("turn", call_id=call.call_id, words=len(text.split()))
         if call.tier in (2, 3) and call.action_id and is_allow(text):
             if call.tier == 3:
@@ -715,17 +836,20 @@ class PhoneConnection:
                                     "transcript": text, "needs_pin": True}
                 self.send({"t": "voice_allow", "call_id": call.call_id,
                            "action_id": call.action_id, "transcript": text})
-                self.speak("Noted. That one needs your PIN, I will ask for it in chat.")
+                self.speak("Noted. That one needs your PIN, I will ask "
+                           "for it in chat.", reply_key="needs_pin")
                 return
             call.voice_allow = {"action_id": call.action_id, "tier": 2, "transcript": text}
             self.send({"t": "voice_allow", "call_id": call.call_id,
                        "action_id": call.action_id, "transcript": text})
-            self.speak(BRAIN.reply(call, text))
+            reply, key = BRAIN.reply_with_key(call, text)
+            self.speak(reply, reply_key=key)
             return
         if is_deny(text):
-            self.speak("Okay, cancelled.")
+            self.speak("Okay, cancelled.", reply_key="cancelled")
             return
-        self.speak(BRAIN.reply(call, text))
+        reply, key = BRAIN.reply_with_key(call, text)
+        self.speak(reply, reply_key=key)
 
     def run(self) -> None:
         try:
@@ -833,7 +957,8 @@ class PhoneConnection:
                     call_start = None
                     timed_call_id = None
                     continue
-                if time.time() - last_heard > NO_REPLY_SECONDS and self.call.state == "active":
+                if (time.time() - max(last_heard, self.call.last_activity_at)
+                        > NO_REPLY_SECONDS and self.call.state == "active"):
                     self._end_call(self.call, "timeout")
                     vad.reset()
                     utter.clear()
@@ -860,7 +985,7 @@ class PhoneConnection:
             log("call_answered", call_id=call.call_id, source=call.source)
             call.spoken_text = call.text
             audio_pcm, call.audio_pcm = call.audio_pcm, None
-            self.speak(call.text, pcm=audio_pcm)
+            self.speak(call.text, pcm=audio_pcm, record=False)
         elif t == "decline":
             with REGISTRY.lock:
                 existing = REGISTRY.calls.get(str(msg.get("call_id", "")))
@@ -1069,6 +1194,60 @@ class Handler(BaseHTTPRequestHandler):
                                 "expires_at": int(expires_at),
                                 "expires_in_seconds": PAIRING_TTL_SECONDS})
 
+    def _speak(self, call_id: str) -> None:
+        """POST /call/{id|active}/speak {text, audio_pcm_b64?}.
+
+        Free-form reply push: Coco in chat renders a reply in her real
+        voice and pushes it into the live call. Active call on the
+        connected phone only; waits for any current speech to finish
+        (bounded) instead of overlapping it; records the reply and
+        resets the no-reply timer. Text without audio falls back to
+        the reply pack, then tone.
+        """
+        body = self._read_json()
+        text = str(body.get("text", "")).strip()
+        if not text or len(text) > 500:
+            return self._json(400, {"ok": False, "error": {
+                "code": "INVALID_ARGUMENTS",
+                "message": "text is required (max 500 chars)"}})
+        audio_pcm, audio_error = decode_audio_b64(body)
+        if audio_error is not None:
+            return self._json(audio_error[0], audio_error[1])
+        if call_id == "active":
+            call_id = REGISTRY.get_active_id() or ""
+        # Wait out current playback (trigger/reply speech), bounded;
+        # the call may end meanwhile, which is a clean 409.
+        deadline = time.time() + 25
+        while True:
+            with REGISTRY.lock:
+                call = REGISTRY.calls.get(call_id)
+                phone = REGISTRY.phone
+            if call is None:
+                return self._json(404, {"ok": False, "error": {
+                    "code": "NOT_FOUND"}})
+            if (call.state != "active" or phone is None or not phone.alive
+                    or phone.call is not call):
+                return self._json(409, {"ok": False, "error": {
+                    "code": "NOT_ACTIVE",
+                    "message": "call is not active on the phone"}})
+            wait = phone.speaking_until - time.time()
+            if wait <= 0:
+                break
+            if time.time() + wait > deadline:
+                return self._json(409, {"ok": False, "error": {
+                    "code": "BUSY_SPEAKING",
+                    "message": "Coco is still speaking"}})
+            time.sleep(min(wait, 0.25))
+        source = phone.speak(text, pcm=audio_pcm)
+        call.last_activity_at = time.time()
+        log("speak_pushed", call_id=call.call_id, source=source,
+            words=len(text.split()),
+            audio_seconds=round(len(audio_pcm) / (SAMPLE_RATE * 2), 2)
+            if audio_pcm else 0)
+        return self._json(200, {"ok": True, "call_id": call.call_id,
+                                "source": source,
+                                "call": call.public()})
+
     def do_POST(self) -> None:  # noqa: N802 - http.server naming
         if self.path == "/pair":
             return self._pair()
@@ -1088,29 +1267,9 @@ class Handler(BaseHTTPRequestHandler):
             except (TypeError, ValueError):
                 tier = 0
             action_id = body.get("action_id")
-            audio_pcm = None
-            raw_audio = body.get("audio_pcm_b64")
-            if raw_audio is not None:
-                if not isinstance(raw_audio, str):
-                    return self._json(400, {"ok": False, "error": {
-                        "code": "INVALID_ARGUMENTS",
-                        "message": "audio_pcm_b64 must be a base64 string"}})
-                # Reject oversize before decoding: base64 expands ~4/3.
-                if len(raw_audio) > (MAX_TRIGGER_AUDIO_BYTES * 4 // 3) + 4:
-                    return self._json(413, {"ok": False, "error": {
-                        "code": "AUDIO_TOO_LARGE",
-                        "message": f"audio exceeds {MAX_TRIGGER_AUDIO_SECONDS}s cap"}})
-                try:
-                    audio_pcm = base64.b64decode(raw_audio, validate=True)
-                except (binascii.Error, ValueError):
-                    return self._json(400, {"ok": False, "error": {
-                        "code": "INVALID_ARGUMENTS",
-                        "message": "audio_pcm_b64 is not valid base64"}})
-                if not audio_pcm or len(audio_pcm) % 2 or \
-                        len(audio_pcm) > MAX_TRIGGER_AUDIO_BYTES:
-                    return self._json(413, {"ok": False, "error": {
-                        "code": "AUDIO_TOO_LARGE",
-                        "message": f"audio exceeds {MAX_TRIGGER_AUDIO_SECONDS}s cap"}})
+            audio_pcm, audio_error = decode_audio_b64(body)
+            if audio_error is not None:
+                return self._json(audio_error[0], audio_error[1])
             call, state = REGISTRY.trigger(
                 text, source, tier,
                 str(action_id)[:128] if action_id else None,
@@ -1122,6 +1281,9 @@ class Handler(BaseHTTPRequestHandler):
             log("call_triggered", call_id=call.call_id, source=source, tier=tier,
                 audio_seconds=round(len(audio_pcm) / (SAMPLE_RATE * 2), 2) if audio_pcm else 0)
             return self._json(202, {"ok": True, "call_id": call.call_id, "state": state})
+        m = re.match(r"^/call/([0-9a-f]+|active)/speak$", self.path)
+        if m:
+            return self._speak(m.group(1))
         m = re.match(r"^/call/([0-9a-f]+)/end$", self.path)
         if m:
             body = self._read_json()
@@ -1149,6 +1311,8 @@ def main() -> None:
     TTS = build_tts(cfg.tts_engine, cfg.piper_voice)
     BRAIN = Brain(cfg.brain_url)
     Handler.cfg = cfg
+    pack_count = load_reply_pack(cfg.replies_dir)
+    log("reply_pack_loaded", entries=pack_count)
 
     http_server = ThreadingHTTPServer((cfg.host, cfg.port), Handler)
     tcp_server = VoiceTCPServer((cfg.host, cfg.port + 1), cfg)
