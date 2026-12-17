@@ -31,7 +31,7 @@ pub const MAX_BYTES: usize = 60 * 1024;
 pub const MAX_TEXT: usize = 4000;
 /// How much of the log the report takes from each device.
 const MAX_LOG_BYTES: usize = 24 * 1024;
-const REPO: &str = "https://github.com/thtbee/nectarlink";
+const REPO: &str = "https://github.com/ParagJawale/linktou";
 
 /// What the problem is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -640,7 +640,7 @@ mod tests {
         let mut r = report();
         r.text = format!("a&b=c#d {}", "long ".repeat(1000));
         let url = r.issue_url();
-        assert!(url.starts_with("https://github.com/thtbee/nectarlink/issues/new?template=app-report.yml&"));
+        assert!(url.starts_with("https://github.com/ParagJawale/linktou/issues/new?template=app-report.yml&"));
         assert!(url.contains("a%26b%3Dc%23d"), "{url}");
         assert!(url.len() < 8000, "{}", url.len());
         assert!(!url.contains("send failed"));

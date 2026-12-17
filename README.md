@@ -50,38 +50,27 @@ plus the additions below.
 
 ## Download
 
-There is no Linktou release yet. Until the first release, build from source below, or use the Windows desktop build produced by GitHub Actions. The download links below are still the upstream NectarLink v0.1.6 builds, kept here until Linktou ships its own.
+There is no Linktou release yet, so there are no Linktou installers or APKs
+to download today. Until the first release is published on this repository's
+[Releases page](https://github.com/ParagJawale/linktou/releases), build from
+source below, or use the desktop build produced by
+[GitHub Actions](https://github.com/ParagJawale/linktou/actions).
 
-| | Download | Needs |
-|---|---|---|
-| **Windows (x64)** | [Installer (.exe)](https://github.com/thtbee/nectarlink/releases/download/v0.1.6/Nectarlink-0.1.6-x64-setup.exe) | Windows 10 (2004+) or 11, 64-bit Intel or AMD (Phone as webcam needs Windows 11) |
-| **Windows (ARM64)** | [Installer (.exe)](https://github.com/thtbee/nectarlink/releases/download/v0.1.6/Nectarlink-0.1.6-arm64-setup.exe) | Windows 11 on ARM (Snapdragon) |
-| **Mac (preview)** | [Disk image (.dmg)](https://github.com/thtbee/nectarlink/releases/download/v0.1.6/Nectarlink-0.1.6-macos-arm64.dmg) | macOS 14 or newer, Apple silicon. Not signed by Apple yet: see [Getting started](docs/guide/getting-started.md) to open it the first time |
-| **Linux (x86_64)** | [One command](#on-linux), or a [.deb](https://github.com/thtbee/nectarlink/releases/download/v0.1.6/nectarlink_0.1.6_amd64.deb), [.rpm](https://github.com/thtbee/nectarlink/releases/download/v0.1.6/nectarlink-0.1.6-1.x86_64.rpm), [AppImage](https://github.com/thtbee/nectarlink/releases/download/v0.1.6/Nectarlink-0.1.6-x86_64.AppImage) or [.tar.gz](https://github.com/thtbee/nectarlink/releases/download/v0.1.6/Nectarlink-0.1.6-linux-x86_64.tar.gz) | Ubuntu 24.04 or newer, Debian 13, Fedora 40 or newer, 64-bit Intel or AMD |
-| **Android** | [App (.apk)](https://github.com/thtbee/nectarlink/releases/download/v0.1.6/Nectarlink-0.1.6-android.apk) | Android 8.0 or newer |
+| Platform | Needs |
+|---|---|
+| **Windows (x64)** | Windows 10 (2004+) or 11, 64-bit Intel or AMD (Phone as webcam needs Windows 11) |
+| **Windows (ARM64)** | Windows 11 on ARM (Snapdragon) |
+| **Mac (preview)** | macOS 14 or newer, Apple silicon |
+| **Linux (x86_64)** | Ubuntu 24.04 or newer, Debian 13, Fedora 40 or newer, 64-bit Intel or AMD |
+| **Android** | Android 8.0 or newer |
 
-The apps update themselves from GitHub Releases and check every download
-against its SHA-256 sums.
-
-### On Linux
-
-One command installs the upstream app with everything it needs, and shows each
-step as it goes:
-
-```bash
-curl -fsSL https://github.com/thtbee/nectarlink/releases/latest/download/install.sh | sh
-```
-
-It picks the package for your system (.deb with apt, .rpm with dnf or zypper,
-the tarball elsewhere), checks it against the release's SHA-256 sums and
-installs it with its dependencies. Then it sets up the phone as a webcam, the
-phone as a keyboard and mouse, and the firewall for your local network only.
-To remove it all again, end the same command with `sh -s -- --uninstall`
-instead of `sh`. See [Installing on Linux](docs/guide/getting-started.md#on-linux)
-for the details.
+Update checks in the apps already point at this repository. No signed
+release feed is published yet, so an installed build will simply find no
+update until the first Linktou release ships. Linktou never updates itself
+into the upstream NectarLink app.
 
 > [!NOTE]
-> SmartScreen may warn about the Windows installer the first time, because it
+> SmartScreen may warn about a Windows build the first time, because it
 > isn't code-signed yet: choose **More info**, then **Run anyway**. On Android,
 > allow your browser or file manager to install apps when asked.
 

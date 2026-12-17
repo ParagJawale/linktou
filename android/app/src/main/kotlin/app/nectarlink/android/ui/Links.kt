@@ -16,8 +16,8 @@ internal enum class Link(val url: String) {
     DISCORD("https://discord.gg/AA2Dp8PYqf"),
     X("https://x.com/thtbee_"),
     DONATE("https://buymeacoffee.com/thtbee_"),
-    REPO("https://github.com/thtbee/nectarlink"),
-    RELEASES("https://github.com/thtbee/nectarlink/releases"),
+    REPO("https://github.com/ParagJawale/linktou"),
+    RELEASES("https://github.com/ParagJawale/linktou/releases"),
     ;
 
     companion object {

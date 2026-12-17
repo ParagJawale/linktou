@@ -144,7 +144,7 @@ impl Answer {
 
 /// The issue's page, built here rather than taken from the answer.
 pub fn issue_url(issue: u64) -> String {
-    format!("https://github.com/thtbee/nectarlink/issues/{issue}")
+    format!("https://github.com/ParagJawale/linktou/issues/{issue}")
 }
 
 /// Finds `n` so that SHA-256 of `<body hash>|<t>|<n>` starts with `bits`
@@ -295,7 +295,7 @@ pub enum Notice {
 
 /// GitHub's public API address for `issue`: its state and comment count.
 pub fn issue_api_url(issue: u64) -> String {
-    format!("https://api.github.com/repos/thtbee/nectarlink/issues/{issue}")
+    format!("https://api.github.com/repos/ParagJawale/linktou/issues/{issue}")
 }
 
 /// Reads GitHub's answer about the followed report `rid` (`status`, `body`)
@@ -332,7 +332,7 @@ pub fn check_issue(dir: &Path, rid: &str, status: u16, body: &[u8], now: u64) ->
 
 /// GitHub's public API address for `issue`'s comments, oldest first.
 pub fn comments_api_url(issue: u64) -> String {
-    format!("https://api.github.com/repos/thtbee/nectarlink/issues/{issue}/comments?per_page=100")
+    format!("https://api.github.com/repos/ParagJawale/linktou/issues/{issue}/comments?per_page=100")
 }
 
 /// Who wrote one answer on a report's issue.
@@ -693,7 +693,7 @@ mod tests {
         assert_eq!(Answer::read(400, b""), Answer::Refused);
         assert_eq!(Answer::read(403, b""), Answer::Later);
         assert_eq!(Answer::read(503, b""), Answer::Later);
-        assert_eq!(issue_url(412), "https://github.com/thtbee/nectarlink/issues/412");
+        assert_eq!(issue_url(412), "https://github.com/ParagJawale/linktou/issues/412");
     }
 
     #[test]

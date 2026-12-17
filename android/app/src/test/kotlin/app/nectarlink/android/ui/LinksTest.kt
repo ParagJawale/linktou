@@ -13,8 +13,8 @@ class LinksTest {
         assertEquals("https://discord.gg/AA2Dp8PYqf", Link.DISCORD.url)
         assertEquals("https://x.com/thtbee_", Link.X.url)
         assertEquals("https://buymeacoffee.com/thtbee_", Link.DONATE.url)
-        assertEquals("https://github.com/thtbee/nectarlink", Link.REPO.url)
-        assertEquals("https://github.com/thtbee/nectarlink/releases", Link.RELEASES.url)
+        assertEquals("https://github.com/ParagJawale/linktou", Link.REPO.url)
+        assertEquals("https://github.com/ParagJawale/linktou/releases", Link.RELEASES.url)
     }
 
     @Test

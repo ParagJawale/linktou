@@ -1000,7 +1000,7 @@ FocusScope {
                                             size: "sm"
                                             Accessible.name: qsTr("Copy Android release URL")
                                             onClicked: {
-                                                AppController.copyText("https://github.com/thtbee/nectarlink/releases/latest")
+                                                AppController.copyText("https://github.com/ParagJawale/linktou/releases/latest")
                                                 copied = true
                                                 resetCopyUrlTimer.restart()
                                             }

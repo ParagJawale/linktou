@@ -14,6 +14,11 @@ This guide walks you through installing NectarLink on Windows, Linux, macOS and 
 
 ## Installing NectarLink
 
+> [!NOTE]
+> Linktou has not published its first release yet. The download and install
+> commands below point at this repository's releases and will work once that
+> release ships; until then, build from source (see the README).
+
 ### On Windows
 
 1. Download the latest Windows installer (`Nectarlink-<version>-x64-setup.exe` for Intel/AMD PCs or `Nectarlink-<version>-arm64-setup.exe` for Snapdragon/ARM64 PCs) from the project's GitHub Releases page.
@@ -26,7 +31,7 @@ This guide walks you through installing NectarLink on Windows, Linux, macOS and 
 Open a terminal and run:
 
 ```bash
-curl -fsSL https://github.com/thtbee/nectarlink/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/ParagJawale/linktou/releases/latest/download/install.sh | sh
 ```
 
 It shows each step as it runs, and `sudo` asks for your password once. It:
@@ -71,7 +76,7 @@ On the PC, open **Settings › Install on a phone**. It checks three things, liv
 ### Uninstalling
 
 - **Windows:** open **Settings › Apps › Installed apps**, choose **NectarLink**, then **Uninstall**. This removes the app, its firewall rule, update task, shortcuts and Share sheet entry, and deletes its settings and pairings on this PC. Files you received and voice recordings stay where they were saved.
-- **Linux:** run `curl -fsSL https://github.com/thtbee/nectarlink/releases/latest/download/install.sh | sh -s -- --uninstall`. This removes the app however it was installed, its webcam, input and firewall settings, its menu entry and starting with your computer. Your settings and pairings stay in `~/.local/share/Nectarlink`; delete that folder to remove them too. An AppImage is removed by deleting the file.
+- **Linux:** run `curl -fsSL https://github.com/ParagJawale/linktou/releases/latest/download/install.sh | sh -s -- --uninstall`. This removes the app however it was installed, its webcam, input and firewall settings, its menu entry and starting with your computer. Your settings and pairings stay in `~/.local/share/Nectarlink`; delete that folder to remove them too. An AppImage is removed by deleting the file.
 - **Android:** uninstall it like any other app.
 
 ## First-Run Setup Walkthrough

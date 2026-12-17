@@ -171,7 +171,7 @@ private fun Conversation(
                     )
                 }
                 if (issue != null) {
-                    TextButton(onClick = { runCatching { uriHandler.openUri("https://github.com/thtbee/nectarlink/issues/$issue") } }) {
+                    TextButton(onClick = { runCatching { uriHandler.openUri("https://github.com/ParagJawale/linktou/issues/$issue") } }) {
                         Text(stringResource(R.string.your_reports_on_github))
                     }
                 }

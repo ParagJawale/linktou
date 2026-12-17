@@ -25,7 +25,7 @@ const EARLIER: usize = 4;
 /// How many shown entries are remembered: far more than a release has.
 pub const SEEN_LIMIT: usize = 2000;
 /// Where the full notes are.
-const RELEASES_URL: &str = "https://github.com/thtbee/nectarlink/releases";
+const RELEASES_URL: &str = "https://github.com/ParagJawale/linktou/releases";
 /// Points per group; the rest is "and N more".
 const MAX_POINTS: usize = 5;
 /// How many entries of the last update are kept to show again.
@@ -582,7 +582,7 @@ Intro.
 ### New
 
 - **Two PCs work together.** Pair a PC with another PC, the
-  same way as a phone ([#432](https://github.com/thtbee/nectarlink/issues/432)).
+  same way as a phone ([#432](https://github.com/ParagJawale/linktou/issues/432)).
 - **Scroll with the air mouse.** Drag two fingers.
 
 ### Fixed
@@ -628,7 +628,7 @@ To [@someone](https://github.com/someone) for testing.
         assert_eq!(
             first.body,
             "Pair a PC with another PC, the same way as a phone \
-             (<a href=\"https://github.com/thtbee/nectarlink/issues/432\">#432</a>)."
+             (<a href=\"https://github.com/ParagJawale/linktou/issues/432\">#432</a>)."
         );
         assert_eq!(next.sections[1].entries[0].title, "");
         assert_eq!(next.sections[1].entries[0].body, "Voice typing comes through in <b>Notepad</b>.");
