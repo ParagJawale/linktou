@@ -21,8 +21,8 @@ class BankingPollCadenceTest {
 
     @Test
     fun screenOffWithNothingPausedWaitsOnlyForTheScreen() = runBlocking {
-        assertNull(bankingPollWaitMs(false, true, paused = false, pollMs = pollMs, idleMs = idleMs))
-        assertEquals(pollMs, bankingPollWaitMs(true, true, paused = false, pollMs = pollMs, idleMs = idleMs))
+        assertNull(bankingPollWaitMs(false, true, paused = false, pcOnline = true, pollMs = pollMs, idleMs = idleMs))
+        assertEquals(pollMs, bankingPollWaitMs(true, true, paused = false, pcOnline = true, pollMs = pollMs, idleMs = idleMs))
         val wake = Channel<Unit>(Channel.CONFLATED)
         val waiting = async(start = CoroutineStart.UNDISPATCHED) { awaitScreenWake(null, wake) }
         assertFalse(waiting.isCompleted)
@@ -33,13 +33,25 @@ class BankingPollCadenceTest {
 
     @Test
     fun screenOffWhilePausedKeepsTheIdleWaitSoThePauseStillEnds() = runBlocking {
-        assertEquals(idleMs, bankingPollWaitMs(false, true, paused = true, pollMs = pollMs, idleMs = idleMs))
-        assertEquals(pollMs, bankingPollWaitMs(true, true, paused = true, pollMs = pollMs, idleMs = idleMs))
+        assertEquals(idleMs, bankingPollWaitMs(false, true, paused = true, pcOnline = false, pollMs = pollMs, idleMs = idleMs))
+        assertEquals(pollMs, bankingPollWaitMs(true, true, paused = true, pcOnline = false, pollMs = pollMs, idleMs = idleMs))
         val wake = Channel<Unit>(Channel.CONFLATED)
         val waiting = async(start = CoroutineStart.UNDISPATCHED) { awaitScreenWake(idleMs, wake) }
         assertFalse(waiting.isCompleted)
         wake.trySend(Unit)
         assertTrue(waiting.await())
+    }
+
+    @Test
+    fun screenOnWithNoPcOnlineDropsToTheIdleWaitUnlessPaused() {
+        // No PC online and nothing paused: no 800 ms poll all day.
+        assertEquals(idleMs, bankingPollWaitMs(true, true, paused = false, pcOnline = false, pollMs = pollMs, idleMs = idleMs))
+        assertEquals(idleMs, bankingPollWaitMs(true, false, paused = false, pcOnline = false, pollMs = pollMs, idleMs = idleMs))
+        // A pause still ends promptly, and a PC coming online restores the fast poll.
+        assertEquals(pollMs, bankingPollWaitMs(true, true, paused = true, pcOnline = false, pollMs = pollMs, idleMs = idleMs))
+        assertEquals(pollMs, bankingPollWaitMs(true, true, paused = false, pcOnline = true, pollMs = pollMs, idleMs = idleMs))
+        // Screen off is unchanged by PC state.
+        assertNull(bankingPollWaitMs(false, true, paused = false, pcOnline = false, pollMs = pollMs, idleMs = idleMs))
     }
 
     @Test
@@ -52,8 +64,8 @@ class BankingPollCadenceTest {
     @Test
     fun receiverFailureKeepsTheShortPollAndTimeoutDoesNotReportAWake() = runBlocking {
         for (paused in listOf(false, true)) {
-            assertEquals(pollMs, bankingPollWaitMs(false, false, paused = paused, pollMs = pollMs, idleMs = idleMs))
-            assertEquals(pollMs, bankingPollWaitMs(true, false, paused = paused, pollMs = pollMs, idleMs = idleMs))
+            assertEquals(pollMs, bankingPollWaitMs(false, false, paused = paused, pcOnline = true, pollMs = pollMs, idleMs = idleMs))
+            assertEquals(pollMs, bankingPollWaitMs(true, false, paused = paused, pcOnline = true, pollMs = pollMs, idleMs = idleMs))
         }
         assertFalse(awaitScreenWake(1L, Channel(Channel.CONFLATED)))
     }

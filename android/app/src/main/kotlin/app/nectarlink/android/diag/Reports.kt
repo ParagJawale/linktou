@@ -174,12 +174,31 @@ object Reports {
     private const val PREFS = "reports"
     private const val KEY_DAILY_COUNT = "daily_count"
 
-    /** Whether the daily count goes: Settings, on by default (#534). */
-    fun dailyCountOn(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DAILY_COUNT, true)
+    // Linktou security fix (2026-12-15): the daily count goes to the
+    // upstream author's report service, so it is off by default here.
+    // Installs from before the fix may hold a stored `true` they never
+    // chose; the first read after the fix forces it off once, and a
+    // choice made in Settings afterwards is kept.
+    private const val KEY_DAILY_COUNT_DEFAULT_OFF = "daily_count_default_off_v1"
+
+    /** Whether the daily count goes: Settings, off by default in Linktou. */
+    fun dailyCountOn(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!prefs.getBoolean(KEY_DAILY_COUNT_DEFAULT_OFF, false)) {
+            prefs.edit()
+                .putBoolean(KEY_DAILY_COUNT, false)
+                .putBoolean(KEY_DAILY_COUNT_DEFAULT_OFF, true)
+                .apply()
+            return false
+        }
+        return prefs.getBoolean(KEY_DAILY_COUNT, false)
+    }
 
     fun setDailyCount(context: Context, on: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_DAILY_COUNT, on).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_DAILY_COUNT, on)
+            .putBoolean(KEY_DAILY_COUNT_DEFAULT_OFF, true)
+            .apply()
     }
 
     /**

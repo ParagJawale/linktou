@@ -127,6 +127,8 @@ class NectarlinkApplication : Application(), DefaultLifecycleObserver {
         NotificationListener.setPcActive(false)
         NotificationListener.instance?.requestUnbind()
         ConnectionService.stop(this)
+        // Quit must not leave the Coco bridge reconnecting in foreground.
+        app.nectarlink.android.coco.CocoCallService.stopBridge(this)
         listOf(
             app.nectarlink.android.mirror.MirrorService::class.java,
             app.nectarlink.android.recorder.RecorderService::class.java,

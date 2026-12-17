@@ -75,7 +75,13 @@ internal class ProximityMonitor(
         ContextCompat.registerReceiver(
             context,
             stateReceiver,
-            IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
+            IntentFilter().apply {
+                addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+                // Battery v3: wake the planner when the screen returns so
+                // the screen-off scan pause below ends promptly.
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_SCREEN_OFF)
+            },
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         receiver = stateReceiver
@@ -118,6 +124,15 @@ internal class ProximityMonitor(
             reportedRadio = radio
             runCatching { node.setProximityRadio(radio) }.onFailure { Log.w(TAG, "radio state not reported", it) }
         }
+        // Battery v3: no BLE proximity scan while the screen is off (the
+        // "Measure where I sit" fast mode excepted). Nearness only gates
+        // features a person uses with the screen on; the steady low-power
+        // scan still woke the radio all night. Screen-on pokes refresh().
+        val interactive = context.getSystemService(android.os.PowerManager::class.java)?.isInteractive != false
+        if (!interactive && !fast) {
+            planner.apply(null, System.currentTimeMillis())
+            return null
+        }
         val targets = runCatching { node.proximityScanTargets() }.getOrDefault(emptyList())
         return planner.apply(ProximityScanPlanner.scanSpec(targets, radio, fast), System.currentTimeMillis())
     }
@@ -148,20 +163,33 @@ internal class AndroidBleScanner(context: Context) : BleScanner {
     override fun start(spec: ScanSpec, listener: BleScanner.Listener): Boolean {
         stopLocked()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !ProximityMonitor.hasScanPermission(context)) return false
-        val scanner = context.getSystemService(BluetoothManager::class.java)?.adapter?.bluetoothLeScanner ?: return false
+        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return false
+        val scanner = adapter.bluetoothLeScanner ?: return false
         val mask = ByteArray(ProximityScanPlanner.FRAME_LEN) { 0xFF.toByte() }
         val filters = spec.frameBytes().map { frame ->
             ScanFilter.Builder().setManufacturerData(MANUFACTURER_ID, frame, mask).build()
         } + spec.uuids.map { uuid ->
             ScanFilter.Builder().setServiceUuid(ParcelUuid.fromString(uuid)).build()
         }
-        // Results come one by one, not batched: the core times each reading as it
-        // arrives, and a batch held back for seconds would make "near" come late.
-        // Low power listens about a tenth of the time, which the away delay allows.
+        // Battery (2026-12-16): the steady scan batches results for a few
+        // seconds where the hardware supports offloaded batching, so the
+        // app processor wakes per batch instead of per beacon. The core
+        // times each reading as it arrives, so "near" can come up to
+        // REPORT_DELAY_MS late; the away delay already allows far more.
+        // "Measure where I sit" (fast) stays unbatched, and hardware
+        // without batching keeps immediate delivery rather than failing.
+        // Low power listens about a tenth of the time.
+        val reportDelayMs = if (!spec.fast &&
+            runCatching { adapter.isOffloadedScanBatchingSupported }.getOrDefault(false)
+        ) {
+            REPORT_DELAY_MS
+        } else {
+            0L
+        }
         val settings = ScanSettings.Builder()
             .setScanMode(if (spec.fast) ScanSettings.SCAN_MODE_LOW_LATENCY else ScanSettings.SCAN_MODE_LOW_POWER)
             .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
-            .setReportDelay(0)
+            .setReportDelay(reportDelayMs)
             .build()
         val uuids = spec.uuids.map(UUID::fromString).toSet()
         val scanCallback = object : ScanCallback() {
@@ -213,5 +241,8 @@ internal class AndroidBleScanner(context: Context) : BleScanner {
 
         /** The company the beacon's manufacturer data is under (`nectarlink_core::beacon`). */
         const val MANUFACTURER_ID = 0xFFFF
+
+        /** Steady-scan result batching; see the settings comment in [start]. */
+        const val REPORT_DELAY_MS = 3_000L
     }
 }

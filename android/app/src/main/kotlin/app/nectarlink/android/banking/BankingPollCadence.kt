@@ -14,17 +14,28 @@ import kotlinx.coroutines.withTimeoutOrNull
  * the screen to come back. A screen-off wait needs a registered receiver that can end it.
  * While paused, the screen-off wait stays at [idleMs] so the pause still ends some time
  * after the screen goes off; with nothing paused there is nothing to do until it's back.
+ *
+ * Battery (2026-12-16): the fast [pollMs] look only runs while a PC is online
+ * (or a pause is on, so it can still end promptly). Screen-on with no PC
+ * online drops to [idleMs]: a banking app opened then is still caught, just
+ * up to [idleMs] late, and the "Open with banking pause" shortcut is instant
+ * either way. Polling usage events every 800 ms all day for a PC that is
+ * not there was the waste.
  */
 internal fun bankingPollWaitMs(
     screenInteractive: Boolean,
     wakeAvailable: Boolean,
     paused: Boolean,
+    pcOnline: Boolean,
     pollMs: Long,
     idleMs: Long,
 ): Long? = when {
-    screenInteractive || !wakeAvailable -> pollMs
-    paused -> idleMs
-    else -> null
+    !screenInteractive && wakeAvailable -> if (paused) idleMs else null
+    paused || pcOnline -> pollMs
+    // No wake receiver and screen off: keep the old fast poll, there is
+    // no screen-return signal to end a longer wait with.
+    !screenInteractive -> pollMs
+    else -> idleMs
 }
 
 /**

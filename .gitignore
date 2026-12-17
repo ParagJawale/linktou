@@ -63,3 +63,10 @@ aqtinstall.log
 # Nix build outputs
 result
 result-*
+
+# Personal planning notes, not part of the public repo
+coco-call-bridge-plan.md
+
+# Cargo crate-extraction artifacts in vendored patches
+third_party/**/.cargo-ok
+third_party/**/.cargo_vcs_info.json

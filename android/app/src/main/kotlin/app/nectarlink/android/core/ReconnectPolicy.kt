@@ -38,9 +38,16 @@ internal class ReconnectPolicy(context: Context) {
         get() = prefs.getBoolean(KNOWN_ONLY, false)
         set(value) = prefs.edit().putBoolean(KNOWN_ONLY, value).apply()
 
-    /** 0: keep trying. */
+    /**
+     * The user's choice: 0 keep trying, else stop after that many minutes.
+     * -1 when never chosen (battery fix 2026-12-16): the unset default is
+     * keep trying while the screen is on, but give up after
+     * [SCREEN_OFF_DEFAULT_GIVE_UP_MINUTES] with the screen off, instead of
+     * dialing all night. An explicit "Never" (0, stored) is respected
+     * screen-off too. See [effectiveGiveUpMinutes].
+     */
     var giveUpMinutes: Int
-        get() = prefs.getInt(GIVE_UP_MINUTES, 0)
+        get() = prefs.getInt(GIVE_UP_MINUTES, UNSET)
         set(value) = prefs.edit().putInt(GIVE_UP_MINUTES, value.coerceAtLeast(0)).apply()
 
     private val known: Set<String>
@@ -104,7 +111,7 @@ internal class ReconnectPolicy(context: Context) {
      * reach its PCs. Returns true when it just gave up.
      */
     @Synchronized
-    fun note(anyOnline: Boolean, trying: Boolean, now: Long): Boolean {
+    fun note(anyOnline: Boolean, trying: Boolean, now: Long, screenInteractive: Boolean = true): Boolean {
         if (anyOnline) {
             // A PC is back, even one that reached the phone: when it goes, look again.
             gaveUp = false
@@ -114,7 +121,7 @@ internal class ReconnectPolicy(context: Context) {
             return false
         }
         val since = failingSince ?: now.also { failingSince = it }
-        if (!gaveUp && overdue(since, now, giveUpMinutes)) {
+        if (!gaveUp && overdue(since, now, effectiveGiveUpMinutes(giveUpMinutes, screenInteractive))) {
             gaveUp = true
             return true
         }
@@ -123,9 +130,9 @@ internal class ReconnectPolicy(context: Context) {
 
     /** How long until it gives up, or null when it isn't counting. */
     @Synchronized
-    fun remainingMs(now: Long): Long? {
+    fun remainingMs(now: Long, screenInteractive: Boolean = true): Long? {
         val since = failingSince ?: return null
-        val minutes = giveUpMinutes
+        val minutes = effectiveGiveUpMinutes(giveUpMinutes, screenInteractive)
         if (minutes == 0 || gaveUp) return null
         return (since + minutes * 60_000L - now).coerceAtLeast(0L)
     }
@@ -144,6 +151,25 @@ internal class ReconnectPolicy(context: Context) {
         private const val KNOWN_NETWORKS = "known_networks"
         private const val KNOWN_ORDER = "known_order"
         private const val MAX_KNOWN = 30
+
+        /** [giveUpMinutes] when the user never chose: see its doc. */
+        internal const val UNSET = -1
+
+        /** Screen-off give-up when [giveUpMinutes] is [UNSET]. */
+        internal const val SCREEN_OFF_DEFAULT_GIVE_UP_MINUTES = 60
+
+        /**
+         * The give-up limit that applies now: an explicit choice always
+         * wins; unset means never while the screen is on and
+         * [SCREEN_OFF_DEFAULT_GIVE_UP_MINUTES] with it off. The failing
+         * clock itself is not reset by the screen going off, so time
+         * already spent failing screen-on counts towards the hour.
+         */
+        internal fun effectiveGiveUpMinutes(chosen: Int, screenInteractive: Boolean): Int = when {
+            chosen >= 0 -> chosen
+            screenInteractive -> 0
+            else -> SCREEN_OFF_DEFAULT_GIVE_UP_MINUTES
+        }
 
         /** The choices offered for [giveUpMinutes]. */
         val GIVE_UP_CHOICES = listOf(0, 15, 60, 240)

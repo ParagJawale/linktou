@@ -159,6 +159,7 @@ class ConnectionService : LifecycleService() {
                     screenInteractive = power?.isInteractive != false,
                     wakeAvailable = screenWakeRegistered,
                     paused = BankingPause.isPaused(context),
+                    pcOnline = core.state.value.devices.any { it.online },
                     pollMs = BANKING_POLL_MS,
                     idleMs = BANKING_IDLE_MS,
                 )

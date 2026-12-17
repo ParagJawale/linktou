@@ -2021,16 +2021,21 @@ class Core(context: Context, private val scope: CoroutineScope) : EventListener 
             state.devices.any { !it.isAndroid && it.reconnect }
         val now = android.os.SystemClock.elapsedRealtime()
         val gaveUpBefore = reconnect.gaveUp
-        reconnect.note(anyOnline, trying, now)
+        reconnect.note(anyOnline, trying, now, screenInteractive)
         if (reconnect.gaveUp != gaveUpBefore) {
             // Gave up just now, or a PC came back after it had: tell the core.
             applyDialing()
             return
         }
-        val left = reconnect.remainingMs(now)
+        val left = reconnect.remainingMs(now, screenInteractive)
         if (!trying || anyOnline || left == null) {
             cancelGiveUpCheck()
-        } else if (giveUpCheck == null) {
+        } else {
+            // Reschedule every review: the screen going off can shorten
+            // the limit (unset default), and a check armed for the old,
+            // longer limit would fire too late. `left` is measured from
+            // when failing started, so re-arming keeps the same deadline.
+            cancelGiveUpCheck()
             giveUpCheck = scope.launch(dialing) {
                 delay(left + 1_000L)
                 giveUpCheck = null
@@ -2063,7 +2068,8 @@ class Core(context: Context, private val scope: CoroutineScope) : EventListener 
     }
 
     val reconnectKnownOnly: Boolean get() = reconnect.knownOnly
-    val reconnectGiveUpMinutes: Int get() = reconnect.giveUpMinutes
+    /** For Settings: unset (-1, screen-off default applies) shows as Never. */
+    val reconnectGiveUpMinutes: Int get() = reconnect.giveUpMinutes.coerceAtLeast(0)
     val reconnectKnownNetworks: Int get() = reconnect.knownCount
 
     fun setReconnectKnownOnly(on: Boolean) {
@@ -2146,6 +2152,11 @@ class Core(context: Context, private val scope: CoroutineScope) : EventListener 
     internal fun onScreenInteractiveChanged(interactive: Boolean) {
         screenInteractive = interactive
         updateLocalSendMulticast(_state.value.localsendEnabled, interactive)
+        // The give-up limit depends on the screen now (unset default:
+        // 60 min screen-off), so re-arm or drop its check at once.
+        // Giving up still lasts until the network changes or the app
+        // opens, as before; screen-on alone does not resume dialing.
+        onDialing { reviewDialing() }
         scope.launch(discoveryPace) {
             startJob?.join()
             runCatching { node?.setScreenInteractive(screenInteractive) }
@@ -2837,7 +2848,11 @@ class Core(context: Context, private val scope: CoroutineScope) : EventListener 
             } else {
                 emptyList()
             }) +
-            (if (WebcamService.hasPermission(context)) listOf("camera.stream") else emptyList()) +
+            // Advertise on camera hardware, not permission: gating on the
+            // CAMERA permission made PCs report "app doesn't support Webcam"
+            // before the phone could ask. The request flow prompts for the
+            // permission on accept (WebcamScreen autoStart / permission card).
+            (if (context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) listOf("camera.stream") else emptyList()) +
             (if (context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) listOf("camera.capture") else emptyList()) +
             (if (InputService.running || Elevated.hasCapability(NectarlinkServiceContract.CAP_INPUT_INJECTION)) {
                 listOf("mirror.input")

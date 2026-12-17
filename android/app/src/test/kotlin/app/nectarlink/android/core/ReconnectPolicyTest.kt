@@ -24,4 +24,16 @@ class ReconnectPolicyTest {
         assertFalse(ReconnectPolicy.overdue(since = 0, now = Long.MAX_VALUE / 2, minutes = 0))
         assertEquals(listOf(0, 15, 60, 240), ReconnectPolicy.GIVE_UP_CHOICES)
     }
+
+    @Test
+    fun unsetGivesUpAfterAnHourScreenOffAndNeverScreenOn() {
+        val unset = ReconnectPolicy.UNSET
+        assertEquals(0, ReconnectPolicy.effectiveGiveUpMinutes(unset, screenInteractive = true))
+        assertEquals(60, ReconnectPolicy.effectiveGiveUpMinutes(unset, screenInteractive = false))
+        // An explicit choice wins on both, including an explicit Never.
+        assertEquals(0, ReconnectPolicy.effectiveGiveUpMinutes(0, screenInteractive = false))
+        assertEquals(15, ReconnectPolicy.effectiveGiveUpMinutes(15, screenInteractive = false))
+        assertEquals(240, ReconnectPolicy.effectiveGiveUpMinutes(240, screenInteractive = false))
+        assertEquals(240, ReconnectPolicy.effectiveGiveUpMinutes(240, screenInteractive = true))
+    }
 }

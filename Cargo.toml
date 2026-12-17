@@ -21,7 +21,7 @@ members = [
 exclude = ["third_party"]
 
 [workspace.package]
-version = "0.1.6"
+version = "0.1.7-nightly.4"
 edition = "2024"
 rust-version = "1.97"
 authors = ["The NectarLink contributors"]
@@ -33,13 +33,13 @@ repository = "https://github.com/thtbee/nectarlink"
 name = "Pollen"
 
 [workspace.dependencies]
-nectarlink-adb = { path = "core/nectarlink-adb", version = "0.1.6" }
-nectarlink-protocol = { path = "core/nectarlink-protocol", version = "0.1.6" }
-nectarlink-feed-signature = { path = "core/nectarlink-feed-signature", version = "0.1.6" }
-nectarlink-core = { path = "core/nectarlink-core", version = "0.1.6" }
-nectarlink-actions = { path = "core/nectarlink-actions", version = "0.1.6" }
-nectarlink-mcp = { path = "core/nectarlink-mcp", version = "0.1.6" }
-nectarlink-vcam = { path = "desktop/vcam", version = "0.1.6" }
+nectarlink-adb = { path = "core/nectarlink-adb", version = "0.1.7-nightly.4" }
+nectarlink-protocol = { path = "core/nectarlink-protocol", version = "0.1.7-nightly.4" }
+nectarlink-feed-signature = { path = "core/nectarlink-feed-signature", version = "0.1.7-nightly.4" }
+nectarlink-core = { path = "core/nectarlink-core", version = "0.1.7-nightly.4" }
+nectarlink-actions = { path = "core/nectarlink-actions", version = "0.1.7-nightly.4" }
+nectarlink-mcp = { path = "core/nectarlink-mcp", version = "0.1.7-nightly.4" }
+nectarlink-vcam = { path = "desktop/vcam", version = "0.1.7-nightly.4" }
 
 anyhow = "1"
 ciborium = "0.2"
@@ -82,7 +82,7 @@ tempfile = "3"
 thiserror = "2"
 uniffi = "0.33"
 tokio-util = "0.7"
-tokio = { version = "1.53", features = ["rt-multi-thread", "macros", "io-util", "sync", "time", "fs"] }
+tokio = { version = "1.53", features = ["rt-multi-thread", "macros", "io-util", "sync", "time", "fs", "process"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 unicode-normalization = "0.1.24"
@@ -117,6 +117,10 @@ strip = "symbols"
 inherits = "release"
 strip = "debuginfo"
 
-# iroh's mDNS with one fix, until upstream has it: third_party/iroh-mdns-address-lookup/NECTARLINK.md.
+# Patched crates, each with a NECTARLINK.md saying why and when to drop it:
+# iroh's mDNS interface fix, and iroh/iroh-relay relaxed path timers so a
+# connected phone is not pinged every 5 s per path (battery, 2026-12-16).
 [patch.crates-io]
 iroh-mdns-address-lookup = { path = "third_party/iroh-mdns-address-lookup" }
+iroh = { path = "third_party/iroh" }
+iroh-relay = { path = "third_party/iroh-relay" }

@@ -99,8 +99,13 @@ const MAX_PEERS_PER_SOURCE: usize = 8;
 const MAX_PEER_TEXT: usize = 128;
 /// How often LocalSend broadcasts a UDP multicast announcement while active
 /// (screen on), and while the screen is off on mobile (`Node::set_screen_interactive`).
-const ANNOUNCE_INTERVAL: Duration = Duration::from_secs(10);
-const ANNOUNCE_SCREEN_OFF: Duration = Duration::from_secs(300);
+// Battery fix 2026-12-15: 10 s multicast announces all day woke the Wi-Fi
+// radio for a feature used in bursts; 30 s still finds nearby devices
+// quickly, and an explicit refresh announces at once.
+const ANNOUNCE_INTERVAL: Duration = Duration::from_secs(30);
+/// Battery v3: 15 min screen-off (was 5). Explicit refresh and screen-on
+/// still announce at once.
+const ANNOUNCE_SCREEN_OFF: Duration = Duration::from_secs(900);
 
 fn announce_interval(screen_interactive: bool) -> Duration {
     if screen_interactive { ANNOUNCE_INTERVAL } else { ANNOUNCE_SCREEN_OFF }
@@ -112,8 +117,20 @@ const MAX_REGISTER_CALLBACKS: usize = 8;
 const MIN_CALLBACK_PORT: u16 = 1024;
 /// Link-local metadata address, never contacted by a multicast callback.
 const LINK_LOCAL_METADATA_V4: Ipv4Addr = Ipv4Addr::new(169, 254, 169, 254);
-/// Minimum time between register callbacks to the same `(ip, port)`.
+/// Minimum time between register callbacks to the same `(ip, port)` for a
+/// peer that's new or changed since it was last seen.
 const REGISTER_CALLBACK_COOLDOWN: Duration = Duration::from_secs(3);
+/// Minimum time between register callbacks to a peer already known and
+/// unchanged. A desktop announces every [`ANNOUNCE_INTERVAL`] (30 s) around
+/// the clock, and each announce used to earn a register callback: a fresh
+/// TCP/TLS connection from the phone every 30 s, screen off included, just
+/// to tell a peer that already lists it what it already knows. The callback
+/// still goes out at this cadence, so a peer that restarted and lost this
+/// device, or one that missed an alias/port change (which the periodic
+/// announce also carries), relearns it within minutes; a new or changed
+/// peer is called back at once, so discovery and sending to a phone with
+/// its screen off keep working.
+const KNOWN_PEER_CALLBACK_COOLDOWN: Duration = Duration::from_secs(300);
 /// Sliding window and ceiling for all register callbacks combined.
 const REGISTER_CALLBACK_WINDOW: Duration = Duration::from_secs(10);
 const MAX_REGISTER_CALLBACKS_PER_WINDOW: usize = 16;
@@ -424,7 +441,13 @@ struct RegisterCallbackLimiter {
 }
 
 impl RegisterCallbackLimiter {
-    fn try_allow(&mut self, ip: IpAddr, port: u16, now: Instant) -> bool {
+    /// Whether a register callback to `(ip, port)` may go out now, at most
+    /// once per `cooldown` for that destination (the short
+    /// [`REGISTER_CALLBACK_COOLDOWN`] for a new or changed peer, the long
+    /// [`KNOWN_PEER_CALLBACK_COOLDOWN`] for a known unchanged one), and at
+    /// most [`MAX_REGISTER_CALLBACKS_PER_WINDOW`] per
+    /// [`REGISTER_CALLBACK_WINDOW`] across all destinations.
+    fn try_allow(&mut self, ip: IpAddr, port: u16, now: Instant, cooldown: Duration) -> bool {
         while self
             .recent_calls
             .front()
@@ -436,16 +459,15 @@ impl RegisterCallbackLimiter {
             return false;
         }
         let key = (ip.to_canonical(), port);
-        if self
-            .recent_targets
-            .get(&key)
-            .is_some_and(|last| now.saturating_duration_since(*last) < REGISTER_CALLBACK_COOLDOWN)
-        {
+        if self.recent_targets.get(&key).is_some_and(|last| now.saturating_duration_since(*last) < cooldown) {
             return false;
         }
         if !self.recent_targets.contains_key(&key) && self.recent_targets.len() >= MAX_CALLBACK_TRACKED {
+            // Keep entries for the longest cooldown anyone is held to, or a
+            // known peer's entry could be pruned and its callback let through
+            // early; past the cap the oldest entry still makes room.
             self.recent_targets
-                .retain(|_, last| now.saturating_duration_since(*last) < REGISTER_CALLBACK_COOLDOWN);
+                .retain(|_, last| now.saturating_duration_since(*last) < KNOWN_PEER_CALLBACK_COOLDOWN);
             if self.recent_targets.len() >= MAX_CALLBACK_TRACKED
                 && let Some(oldest) =
                     self.recent_targets.iter().min_by_key(|(_, last)| **last).map(|(k, _)| *k)
@@ -1071,7 +1093,7 @@ async fn handle_udp_packet(shared: &Arc<Shared>, data: &[u8], src: SocketAddr) {
     };
     let peer_id = peer.id;
     let fingerprint = peer.fingerprint.clone();
-    shared.localsend.upsert_peer(shared, peer);
+    let changed = shared.localsend.upsert_peer(shared, peer);
 
     // Don't call back over HTTP to a peer already known to speak HTTPS.
     if protocol == "http" && shared.localsend.peer(&peer_id).is_some_and(|p| p.protocol == "https") {
@@ -1081,7 +1103,12 @@ async fn handle_udp_packet(shared: &Arc<Shared>, data: &[u8], src: SocketAddr) {
     let is_announce = dto.announce.or(dto.announcement).unwrap_or(false);
     // Only call back to peers on a local interface subnet using an unprivileged
     // port, with per-target and overall rate limits so announce bursts don't
-    // open excessive outbound connections.
+    // open excessive outbound connections. A peer already known and unchanged
+    // is called back at most every KNOWN_PEER_CALLBACK_COOLDOWN instead of on
+    // every announce: a desktop announces every 30 s around the clock, and
+    // answering each one kept a screen-off phone opening TCP/TLS connections
+    // all night to a peer that already lists it.
+    let cooldown = if changed { REGISTER_CALLBACK_COOLDOWN } else { KNOWN_PEER_CALLBACK_COOLDOWN };
     if is_announce
         && shared.localsend.receiving()
         && is_allowed_callback_target(src_ip, port, &shared.own_networks())
@@ -1090,6 +1117,7 @@ async fn handle_udp_packet(shared: &Arc<Shared>, data: &[u8], src: SocketAddr) {
             src_ip,
             port,
             Instant::now(),
+            cooldown,
         )
     {
         let shared = shared.clone();
@@ -3419,26 +3447,77 @@ mod tests {
         let mapped_ip: IpAddr = IpAddr::V6(peer_v4.to_ipv6_mapped());
 
         // Per-destination cooldown blocks rapid repeats (including IPv4-mapped form).
-        assert!(limiter.try_allow(peer_ip, LOCALSEND_DEFAULT_PORT, start));
-        assert!(!limiter.try_allow(peer_ip, LOCALSEND_DEFAULT_PORT, start + Duration::from_secs(1)));
-        assert!(!limiter.try_allow(mapped_ip, LOCALSEND_DEFAULT_PORT, start + Duration::from_secs(2)));
-        assert!(limiter.try_allow(peer_ip, LOCALSEND_DEFAULT_PORT, start + REGISTER_CALLBACK_COOLDOWN));
+        assert!(limiter.try_allow(peer_ip, LOCALSEND_DEFAULT_PORT, start, REGISTER_CALLBACK_COOLDOWN));
+        assert!(!limiter.try_allow(
+            peer_ip,
+            LOCALSEND_DEFAULT_PORT,
+            start + Duration::from_secs(1),
+            REGISTER_CALLBACK_COOLDOWN
+        ));
+        assert!(!limiter.try_allow(
+            mapped_ip,
+            LOCALSEND_DEFAULT_PORT,
+            start + Duration::from_secs(2),
+            REGISTER_CALLBACK_COOLDOWN
+        ));
+        assert!(limiter.try_allow(
+            peer_ip,
+            LOCALSEND_DEFAULT_PORT,
+            start + REGISTER_CALLBACK_COOLDOWN,
+            REGISTER_CALLBACK_COOLDOWN
+        ));
+
+        // A known unchanged peer announcing every 30 s is called back only
+        // once per known-peer cooldown, not on every announce; the same peer
+        // changed (short cooldown) is called back at once.
+        limiter.clear();
+        assert!(limiter.try_allow(peer_ip, LOCALSEND_DEFAULT_PORT, start, KNOWN_PEER_CALLBACK_COOLDOWN));
+        for announce in 1..10 {
+            assert!(
+                !limiter.try_allow(
+                    peer_ip,
+                    LOCALSEND_DEFAULT_PORT,
+                    start + ANNOUNCE_INTERVAL * announce,
+                    KNOWN_PEER_CALLBACK_COOLDOWN
+                ),
+                "announce {announce} from a known unchanged peer"
+            );
+        }
+        assert!(limiter.try_allow(
+            peer_ip,
+            LOCALSEND_DEFAULT_PORT,
+            start + KNOWN_PEER_CALLBACK_COOLDOWN,
+            KNOWN_PEER_CALLBACK_COOLDOWN
+        ));
+        assert!(limiter.try_allow(
+            peer_ip,
+            LOCALSEND_DEFAULT_PORT,
+            start + KNOWN_PEER_CALLBACK_COOLDOWN + REGISTER_CALLBACK_COOLDOWN,
+            REGISTER_CALLBACK_COOLDOWN
+        ));
 
         // Sliding window caps total callbacks across distinct destinations.
         limiter.clear();
         for i in 0..MAX_REGISTER_CALLBACKS_PER_WINDOW {
             let ip: IpAddr = Ipv4Addr::new(192, 168, 1, (10 + i) as u8).into();
-            assert!(limiter.try_allow(ip, LOCALSEND_DEFAULT_PORT, start + Duration::from_millis(i as u64)));
+            assert!(limiter.try_allow(
+                ip,
+                LOCALSEND_DEFAULT_PORT,
+                start + Duration::from_millis(i as u64),
+                REGISTER_CALLBACK_COOLDOWN
+            ));
         }
         assert!(!limiter.try_allow(
             Ipv4Addr::new(192, 168, 1, 200).into(),
             LOCALSEND_DEFAULT_PORT,
-            start + Duration::from_secs(1)
+            start + Duration::from_secs(1),
+            REGISTER_CALLBACK_COOLDOWN
         ));
         assert!(limiter.try_allow(
             Ipv4Addr::new(192, 168, 1, 200).into(),
             LOCALSEND_DEFAULT_PORT,
-            start + REGISTER_CALLBACK_WINDOW
+            start + REGISTER_CALLBACK_WINDOW,
+            REGISTER_CALLBACK_COOLDOWN
         ));
 
         // Tracked targets stay bounded even across many distinct destinations.
@@ -3447,7 +3526,12 @@ mod tests {
             let ip: IpAddr = Ipv4Addr::new(10, 0, (i / 256) as u8, (i % 256) as u8).into();
             limiter.recent_targets.insert((ip, LOCALSEND_DEFAULT_PORT), start);
         }
-        assert!(limiter.try_allow(Ipv4Addr::new(10, 1, 0, 1).into(), LOCALSEND_DEFAULT_PORT, start));
+        assert!(limiter.try_allow(
+            Ipv4Addr::new(10, 1, 0, 1).into(),
+            LOCALSEND_DEFAULT_PORT,
+            start,
+            REGISTER_CALLBACK_COOLDOWN
+        ));
         assert!(limiter.recent_targets.len() <= MAX_CALLBACK_TRACKED);
     }
 }

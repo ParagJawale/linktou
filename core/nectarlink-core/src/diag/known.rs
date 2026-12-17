@@ -7,9 +7,10 @@
 
 use serde::Deserialize;
 
-/// Where the list is.
+/// Where the list is. Linktou security fix (2026-12-15): our own repo,
+/// not upstream's; the file exists in ParagJawale/linktou at this path.
 pub const KNOWN_URL: &str =
-    "https://raw.githubusercontent.com/thtbee/nectarlink/main/.github/known-crashes.json";
+    "https://raw.githubusercontent.com/ParagJawale/linktou/main/.github/known-crashes.json";
 /// The list's size limit.
 pub const MAX_BYTES: usize = 16 * 1024;
 

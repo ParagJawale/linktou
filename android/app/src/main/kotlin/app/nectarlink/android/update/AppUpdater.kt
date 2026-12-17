@@ -124,13 +124,33 @@ class AppUpdater(context: Context) {
     /** Whether this build updates itself. */
     val enabled: Boolean get() = !BuildConfig.DEBUG
 
-    private val _autoInstall = MutableStateFlow(prefs.getBoolean(AUTO_INSTALL, true))
+    // Linktou security fix (2026-12-15): auto-install defaults off, and a
+    // stored `true` from before the fix (the old default, never a choice)
+    // is forced off once. The feed below now points at ParagJawale/linktou
+    // like the desktop app, but that repo publishes no Android feed or
+    // releases yet, so checks simply find nothing until it does; nothing
+    // may install by itself in the meantime. A choice made in Settings
+    // afterwards is kept.
+    private val _autoInstall = MutableStateFlow(
+        if (prefs.getBoolean(AUTO_INSTALL_DEFAULT_OFF, false)) {
+            prefs.getBoolean(AUTO_INSTALL, false)
+        } else {
+            prefs.edit {
+                putBoolean(AUTO_INSTALL, false)
+                putBoolean(AUTO_INSTALL_DEFAULT_OFF, true)
+            }
+            false
+        },
+    )
 
     /** Whether a newer release installs by itself, without asking (Settings). */
     val autoInstall: StateFlow<Boolean> = _autoInstall.asStateFlow()
 
     fun setAutoInstall(on: Boolean) {
-        prefs.edit { putBoolean(AUTO_INSTALL, on) }
+        prefs.edit {
+            putBoolean(AUTO_INSTALL, on)
+            putBoolean(AUTO_INSTALL_DEFAULT_OFF, true)
+        }
         _autoInstall.value = on
     }
 
@@ -634,17 +654,28 @@ class AppUpdater(context: Context) {
 
     companion object {
         private const val TAG = "AppUpdater"
+
+        // Linktou security fix (2026-12-15): the updater trusts only
+        // ParagJawale/linktou, mirroring desktop `feed.rs`. It used to
+        // point at the upstream thtbee/nectarlink repo, giving upstream
+        // control of update availability and check-in visibility.
+        // ParagJawale/linktou publishes no `channels` feed or Android
+        // releases yet, so checks find nothing until it does; that is
+        // deliberate, and auto-install is off by default above. Feed
+        // signature verification (Ed25519 + ML-DSA-65 pinned keys) and
+        // the APK SHA-256 check are unchanged.
         /** The channels' signed feeds: `<FEEDS><channel>.sig.json`. */
-        private const val FEEDS = "https://raw.githubusercontent.com/thtbee/nectarlink/channels/"
+        private const val FEEDS = "https://raw.githubusercontent.com/ParagJawale/linktou/channels/"
 
         /** The only place an update is downloaded from. */
-        private const val RELEASE_DOWNLOADS = "https://github.com/thtbee/nectarlink/releases/download/"
-        private const val NOTES = "https://github.com/thtbee/nectarlink/"
+        private const val RELEASE_DOWNLOADS = "https://github.com/ParagJawale/linktou/releases/download/"
+        private const val NOTES = "https://github.com/ParagJawale/linktou/"
         private const val FEED_SCHEMA = 1
         private const val MAX_FEED = 64 * 1024
         private const val UPDATE_CHANNEL = "channel"
         private const val LAST_CHECK = "lastCheck"
         private const val AUTO_INSTALL = "autoInstall"
+        private const val AUTO_INSTALL_DEFAULT_OFF = "autoInstallDefaultOffV1"
         private const val LAST_AUTOMATIC = "lastAutomatic"
         private const val UPDATES_DIR = "updates"
         private const val CHANNEL = "updates"

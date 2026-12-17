@@ -38,14 +38,26 @@ const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
 /// How often each side looks for a sign of life from the other. Packets that
 /// arrived since the last look, QUIC's keepalives included, are one, so a
 /// healthy link sends no pings of its own: those only added packets to what
-/// QUIC already sends. A window with nothing is probed with a ping, as
-/// before. It must be clearly longer than QUIC's keep-alive interval
-/// (`KEEP_ALIVE_INTERVAL` in node.rs): a keepalive comes a little after 5 s,
-/// and a window of exactly 5 s sometimes caught none and pinged for nothing.
-/// A peer that's gone is found in about 11.5 to 18.5 s (one silent window,
-/// then the 3 s ping and its 1.5 s retry), as before.
-const EVIDENCE_WINDOW: Duration = Duration::from_secs(7);
-const _: () = assert!(EVIDENCE_WINDOW.as_millis() >= crate::node::KEEP_ALIVE_INTERVAL.as_millis() + 2000);
+/// QUIC already sends. Only two silent looks in a row are probed with a
+/// ping: one silent look is normal on an idle link, whose keepalive
+/// (`KEEP_ALIVE_INTERVAL` in node.rs) comes a little after 20 s, so it can
+/// miss a 12 s look entirely, but it cannot miss two (24 s, the keep-alive
+/// interval plus margin, asserted below). Decoupling the look from the
+/// keep-alive this way (2026-12-16) finds a peer that's gone in about
+/// 4.5 to 40.5 s (the second silent look, then the 3 s ping and its 1.5 s
+/// retry) instead of the 29.5 to 54.5 s of the single 25 s window it
+/// replaces, without pinging an idle healthy link. A look is only a local
+/// counter read, so looking more often sends nothing and wakes no radio.
+/// Battery v3: 17 s, so two ticks (34 s) still span the 30 s keep-alive.
+const EVIDENCE_TICK: Duration = Duration::from_secs(17);
+/// Silent looks in a row before probing. Two ticks must span clearly more
+/// than the keep-alive interval, or an idle link would be probed for
+/// nothing between keepalives.
+const QUIET_TICKS_BEFORE_PROBE: u32 = 2;
+const _: () = assert!(
+    EVIDENCE_TICK.as_millis() * QUIET_TICKS_BEFORE_PROBE as u128
+        >= crate::node::KEEP_ALIVE_INTERVAL.as_millis() + 2000
+);
 const HEARTBEAT_TIMEOUT: Duration = Duration::from_millis(3000);
 const HEARTBEAT_RETRY_TIMEOUT: Duration = Duration::from_millis(1500);
 const OUTBOX_CAPACITY: usize = 256;
@@ -1183,12 +1195,31 @@ pub(crate) async fn probe_after_network_change(shared: &Arc<Shared>, session: &A
     }
 }
 
+/// One evidence look: whether to probe now, and the silent-look count to
+/// carry to the next look. The first look always probes (it checks the new
+/// session end to end); after that, arriving packets clear the count and
+/// only [`QUIET_TICKS_BEFORE_PROBE`] silent looks in a row probe. A probe
+/// that finds the peer alive also clears the count (the caller resets it),
+/// and the ping/pong restarts the keep-alive cycle, so the next probe is
+/// again at least two silent looks away.
+fn note_evidence(first_tick: bool, received: bool, quiet_ticks: u32) -> (bool, u32) {
+    if first_tick {
+        return (true, 0);
+    }
+    if received {
+        return (false, 0);
+    }
+    let quiet_ticks = quiet_ticks + 1;
+    (quiet_ticks >= QUIET_TICKS_BEFORE_PROBE, quiet_ticks)
+}
+
 async fn heartbeat(session: &Arc<Session>, shared: &Weak<Shared>) {
     let started = Instant::now();
-    let mut interval = tokio::time::interval(EVIDENCE_WINDOW);
+    let mut interval = tokio::time::interval(EVIDENCE_TICK);
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    let rtt_every = (HEARTBEAT_INTERVAL.as_millis() / EVIDENCE_WINDOW.as_millis()).max(1) as u64;
+    let rtt_every = (HEARTBEAT_INTERVAL.as_millis() / EVIDENCE_TICK.as_millis()).max(1) as u64;
     let mut ticks: u64 = 0;
+    let mut quiet_ticks: u32 = 0;
     let mut last_received = received_bytes(session);
     loop {
         interval.tick().await;
@@ -1207,12 +1238,15 @@ async fn heartbeat(session: &Arc<Session>, shared: &Weak<Shared>) {
             return;
         }
         let received = received_bytes(session);
-        // The first look checks the new session end to end; after that, the
-        // peer's packets arriving are enough, and only silence is probed.
-        let alive_on_its_own = ticks > 1 && received > last_received;
+        let (probe_now, quiet) = note_evidence(ticks == 1, received > last_received, quiet_ticks);
+        quiet_ticks = quiet;
         last_received = received;
-        if alive_on_its_own {
-            if ticks.is_multiple_of(rtt_every)
+        if !probe_now {
+            // Arriving packets, or a first silent look an idle link's
+            // keep-alive may yet land in: nothing to send either way.
+            if ticks > 1
+                && quiet_ticks == 0
+                && ticks.is_multiple_of(rtt_every)
                 && let Some(rtt) = transport_rtt_ms(session)
             {
                 set_rtt(session, shared, rtt);
@@ -1222,6 +1256,7 @@ async fn heartbeat(session: &Arc<Session>, shared: &Weak<Shared>) {
         if !probe(session, shared, started).await {
             return;
         }
+        quiet_ticks = 0;
         last_received = received_bytes(session);
     }
 }
@@ -1300,10 +1335,37 @@ fn received_bytes(session: &Session) -> u64 {
 mod tests {
     use super::{
         address_kind, asks_when_unsure, encode_outgoing_into, is_background_rpc, is_lan_ip, is_lan_peer_ip,
-        is_on_own_link, is_private_lan_ip, is_same_ipv6_subnet, is_same_subnet, is_tailnet_ip,
+        is_on_own_link, is_private_lan_ip, is_same_ipv6_subnet, is_same_subnet, is_tailnet_ip, note_evidence,
         outgoing_frame, pcm_frame_ok,
     };
     use std::net::{IpAddr, Ipv6Addr, SocketAddr};
+
+    #[test]
+    fn evidence_probes_only_on_the_second_silent_look() {
+        // The first look probes whatever arrived, to check the new session.
+        assert_eq!(note_evidence(true, true, 0), (true, 0));
+        assert_eq!(note_evidence(true, false, 0), (true, 0));
+        // An idle link's 20 s keep-alive lands in some 12 s looks and misses
+        // others, but never two in a row: that pattern never probes.
+        let mut quiet = 0;
+        for received in [false, true, false, false, true, false, true] {
+            let (probe, next) = note_evidence(false, received, quiet);
+            if received {
+                assert!(!probe);
+                quiet = next;
+            } else if quiet == 0 {
+                assert!(!probe, "one silent look is an idle link between keep-alives");
+                quiet = next;
+            } else {
+                assert!(probe, "the second silent look in a row probes");
+                quiet = 0; // a probe that finds the peer alive clears the count
+            }
+        }
+        // Arriving packets clear a silent look.
+        assert_eq!(note_evidence(false, false, 0), (false, 1));
+        assert_eq!(note_evidence(false, true, 1), (false, 0));
+        assert_eq!(note_evidence(false, false, 1), (true, 2));
+    }
 
     #[test]
     fn a_relay_address_is_not_a_direct_path_for_phone_unlock() {

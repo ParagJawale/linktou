@@ -45,11 +45,46 @@ use crate::{
 
 const DIAL_TIMEOUT: Duration = Duration::from_secs(15);
 const BACKOFF_MIN: Duration = Duration::from_secs(1);
-/// The longest wait between redials of an offline device. Waking for a
-/// handshake every 30 s all night kept phones from sleeping; a network change,
-/// a LAN sighting, the PC dialing in or the phone being unlocked
-/// (`network_changed`) all redial at once anyway.
+/// The longest wait between redials of an offline device while the screen
+/// is on. Waking for a handshake every 30 s all night kept phones from
+/// sleeping; a network change, a LAN sighting, the PC dialing in or the
+/// phone being unlocked (`network_changed`) all redial at once anyway.
 const BACKOFF_MAX: Duration = Duration::from_secs(120);
+/// The longest wait between redials while the screen is off
+/// (`Node::set_screen_interactive`). At the screen-on cap an offline PC was
+/// still dialled in bursts 25 to 30 times an hour all night, each burst
+/// waking the radio for a handshake that cannot succeed; nobody is waiting
+/// on the reconnect with the screen off, and the PC dialing in, a LAN
+/// sighting or a network change still reconnects at once. Turning the
+/// screen on redials at once and restores [`BACKOFF_MAX`]. 12 minutes
+/// nominal, so the up-to-20% retry jitter stays under 15 minutes.
+const BACKOFF_MAX_SCREEN_OFF: Duration = Duration::from_secs(720);
+/// Battery v3: minimum wait before redialling after a drop or failed dial
+/// while the screen is off. 29 drops in a day each redialled at once
+/// (backoff reset after any session over 15 s); nobody is waiting on the
+/// reconnect with the screen off, and screen-on / network change / the PC
+/// dialling in still reconnect at once via the wake channel.
+const DROP_COOLDOWN_SCREEN_OFF: Duration = Duration::from_secs(300);
+
+/// Longest redial wait for the current screen state.
+fn backoff_max(screen_interactive: bool) -> Duration {
+    if screen_interactive { BACKOFF_MAX } else { BACKOFF_MAX_SCREEN_OFF }
+}
+
+/// The redial wait after one more failed dial: double, capped by screen
+/// state. Screen off, a wait that already reached the screen-on cap goes
+/// straight to [`BACKOFF_MAX_SCREEN_OFF`] instead of doubling through
+/// 4, 8 and 15 minutes of further bursts: the device has been unreachable
+/// through the whole screen-on progression already.
+fn next_backoff(backoff: Duration, screen_interactive: bool) -> Duration {
+    if !screen_interactive {
+        if backoff >= BACKOFF_MAX {
+            return BACKOFF_MAX_SCREEN_OFF;
+        }
+        return (backoff * 2).clamp(DROP_COOLDOWN_SCREEN_OFF, BACKOFF_MAX_SCREEN_OFF);
+    }
+    (backoff * 2).min(backoff_max(screen_interactive))
+}
 /// The per-device setting behind [`Node::set_reconnect`], on unless the user
 /// turned it off. Not one of the toggles the apps list.
 const RECONNECT_TOGGLE: &str = "reconnect";
@@ -63,12 +98,28 @@ const USB_DIAL_GRACE: Duration = Duration::from_secs(6);
 /// UI or FFI subscribers.
 const EVENT_CAPACITY: usize = 2048;
 /// A connection with no traffic for this long is dead, and a quiet one gets a
-/// keep-alive this often. Both match iroh's own per-path limits (it pings an
-/// idle path every 5 s and drops one silent for 15 s), so a device that
-/// drops off shows as offline within ~15 s. Shorter kept the phone's Wi-Fi
-/// and CPU from ever sleeping on a connected phone.
-pub(crate) const KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(5);
-const IDLE_TIMEOUT: Duration = Duration::from_secs(15);
+/// keep-alive this often. Battery fix v1 (2026-12-15) set these 20 s / 60 s
+/// values, but it did not work: iroh's per-path timers (5 s keep-alive,
+/// 15 s path idle) kept pinging every path 720 times an hour and reset this
+/// connection timer each time, so Linktou went from 38% to 48% of a full
+/// charge. Battery fix v2 (2026-12-16) patches iroh (third_party/iroh) so
+/// the per-path timers below are honoured. 20 s still sits under typical
+/// 30 s+ NAT/relay mapping lifetimes, so away-mode paths stay open, and a
+/// dropped device now shows offline within ~60 s instead of ~15 s. Both
+/// ends must run this build for the saving: an old peer still pings every
+/// 5 s and the negotiated idle timeout is the smaller of the two.
+/// Battery v3 (2026-12-16): 30 s. A screen-off-only 60 s needs an endpoint
+/// rebuild (iroh transport config is fixed at bind; no runtime setter), which
+/// would drop sessions on every screen toggle, so 30 s everywhere is the safe
+/// step: a third fewer radio wakes than 20 s, still at NAT mapping lifetimes,
+/// and the relay path keeps away-mode reachability for Coco calls.
+pub(crate) const KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(30);
+const IDLE_TIMEOUT: Duration = Duration::from_secs(90);
+/// Per-path keep-alive / idle, matching the connection timers above. Without
+/// these, iroh defaults to a 5 s ping per path (direct, relay, IPv6 backup
+/// each on its own timer), which is the drain battery fix v2 removes.
+const PATH_KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(30);
+const PATH_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 /// How often this device asks the LAN who's there (mDNS). Answers to others'
 /// queries go out at once either way, so only a device showing a nearby list
 /// (pairing) needs to ask often; asking every 700 ms all the time kept phones
@@ -76,8 +127,10 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(15);
 /// periodic announcements/queries slow further to [`MDNS_SCREEN_OFF`] without
 /// stopping LAN discovery (`Node::set_screen_interactive`).
 const MDNS_FAST: Duration = Duration::from_millis(700);
-const MDNS_SLOW: Duration = Duration::from_secs(30);
-const MDNS_SCREEN_OFF: Duration = Duration::from_secs(300);
+const MDNS_SLOW: Duration = Duration::from_secs(60);
+/// Battery v3: 15 min screen-off. Incoming queries are still answered at
+/// once; only our own periodic asking slows. Screen-on restores 60 s.
+const MDNS_SCREEN_OFF: Duration = Duration::from_secs(900);
 
 /// Base mDNS query/announcement cadence for the current state.
 fn mdns_cadence(fast: bool, screen_interactive: bool) -> Duration {
@@ -861,26 +914,50 @@ impl Shared {
     }
 
     /// Whether iroh's network checks can leave out every relay but the home
-    /// relay: this is a phone or tablet, no pairing screen is open, and every
-    /// auto-reconnecting paired device is connected over a local path.
+    /// relay ([`relay_trim_decision`]): a phone or tablet with no pairing
+    /// screen open, and either every auto-reconnecting paired device is
+    /// connected over a local path, or the screen is off and a home relay
+    /// is connected.
     pub(crate) fn trims_relays(&self) -> bool {
         let mobile = matches!(
             self.local.read().unwrap_or_else(|e| e.into_inner()).device.kind,
             DeviceKind::Phone | DeviceKind::Tablet
         );
-        if !mobile
-            || self.discovery_fast.load(std::sync::atomic::Ordering::Relaxed)
-            || self.pairing.is_hosting()
-        {
-            return false;
-        }
-        let Ok(peers) = self.store.list_peers() else { return false };
-        let kept: Vec<DeviceId> = peers.into_iter().map(|p| p.id).filter(|id| self.reconnects(id)).collect();
-        let paths: Vec<Option<ConnectionPath>> = {
-            let sessions = lock(&self.sessions);
-            kept.iter().map(|id| sessions.get(id).filter(|s| s.is_alive()).map(|s| s.path())).collect()
-        };
-        all_local(&paths)
+        let discovery_fast = self.discovery_fast.load(std::sync::atomic::Ordering::Relaxed);
+        let pairing_hosting = self.pairing.is_hosting();
+        let screen_interactive = self.screen_interactive();
+        // Only the screen-off branch needs it, and only a connected home
+        // relay is safe to be left with: if it drops, `watch_relay_scope`
+        // hears the home-relay change and the full map comes back by itself.
+        let home_relay_connected = !screen_interactive
+            && self.endpoint.home_relay_status().get().iter().any(|relay| relay.is_connected());
+        // Only the screen-on branch needs the paths; gathering them is the
+        // store read, so skip it whenever the decision can't use them.
+        let paths: Vec<Option<ConnectionPath>> =
+            if mobile && screen_interactive && !discovery_fast && !pairing_hosting {
+                let kept: Vec<DeviceId> = self
+                    .store
+                    .list_peers()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|p| p.id)
+                    .filter(|id| self.reconnects(id))
+                    .collect();
+                let sessions = lock(&self.sessions);
+                kept.iter().map(|id| sessions.get(id).filter(|s| s.is_alive()).map(|s| s.path())).collect()
+            } else {
+                Vec::new()
+            };
+        relay_trim_decision(
+            RelayTrimInputs {
+                mobile,
+                discovery_fast,
+                pairing_hosting,
+                screen_interactive,
+                home_relay_connected,
+            },
+            &paths,
+        )
     }
 
     /// The relays iroh checks the network against: the enabled ones, or only
@@ -891,7 +968,14 @@ impl Shared {
         if full.len() < 2 || !self.trims_relays() {
             return full;
         }
-        let home = self.endpoint.home_relay_status().get().first().map(|relay| relay.url().clone());
+        // The connected home relay if there is one: trimming to a home relay
+        // that isn't connected would leave checks with nothing that answers.
+        let statuses = self.endpoint.home_relay_status().get();
+        let home = statuses
+            .iter()
+            .find(|relay| relay.is_connected())
+            .or_else(|| statuses.first())
+            .map(|relay| relay.url().clone());
         RelaySettings::probe_scope(full, home.as_ref())
     }
 
@@ -2093,6 +2177,16 @@ async fn maintain(shared: Weak<Shared>, peer: DeviceId, wake: Arc<Notify>, cance
         if cancel.is_cancelled() {
             return;
         }
+        // The screen state this pass dials and sleeps under. Clamp a wait
+        // grown while the screen was off back to the screen-on cap, and
+        // jump a wait already at that cap straight to the screen-off cap,
+        // so neither transition spends bursts doubling or halving through
+        // the range between them.
+        let screen_interactive = node.screen_interactive();
+        backoff = backoff.min(backoff_max(screen_interactive));
+        if !screen_interactive && backoff >= BACKOFF_MAX {
+            backoff = BACKOFF_MAX_SCREEN_OFF;
+        }
         // Reconnecting is off for this device, or there's no network it could
         // be on: don't dial until that changes (which wakes this loop).
         if node.session(&peer).is_none() && (!node.reconnects(&peer) || node.nothing_to_dial(&peer)) {
@@ -2137,6 +2231,18 @@ async fn maintain(shared: Weak<Shared>, peer: DeviceId, wake: Arc<Notify>, cance
                 || shared.upgrade().is_some_and(|n| n.session(&peer).is_some())
             {
                 backoff = BACKOFF_MIN;
+                // Battery v3 drop cooldown, screen off only (see
+                // DROP_COOLDOWN_SCREEN_OFF). The wake channel ends it early:
+                // screen-on and network changes nudge reconnect.
+                if shared.upgrade().is_some_and(|n| !n.screen_interactive())
+                    && shared.upgrade().is_some_and(|n| n.session(&peer).is_none())
+                {
+                    tokio::select! {
+                        _ = tokio::time::sleep(DROP_COOLDOWN_SCREEN_OFF) => {}
+                        _ = wake.notified() => {}
+                        _ = cancel.cancelled() => return,
+                    }
+                }
                 continue;
             }
             // A short-lived session (< 15s) just dropped (e.g. mobile data transition or
@@ -2151,7 +2257,10 @@ async fn maintain(shared: Weak<Shared>, peer: DeviceId, wake: Arc<Notify>, cance
                 _ = wake.notified() => {}
                 _ = cancel.cancelled() => return,
             }
-            backoff = (backoff * 2).min(BACKOFF_MAX);
+            // Fresh screen state: the session may have been up for hours
+            // since this pass captured it.
+            let screen_interactive = shared.upgrade().map_or(screen_interactive, |n| n.screen_interactive());
+            backoff = next_backoff(backoff, screen_interactive);
             continue;
         }
         // When both devices come up together they'd dial each other at once and
@@ -2196,7 +2305,7 @@ async fn maintain(shared: Weak<Shared>, peer: DeviceId, wake: Arc<Notify>, cance
             _ = wake.notified() => {}
             _ = cancel.cancelled() => return,
         }
-        backoff = (backoff * 2).min(BACKOFF_MAX);
+        backoff = next_backoff(backoff, screen_interactive);
     }
 }
 
@@ -2959,8 +3068,12 @@ impl Node {
     /// When `false` (Android screen off), LAN discovery stays alive so incoming
     /// peer queries are still answered immediately and lookups remain intact,
     /// while periodic mDNS announcements/queries slow from [`MDNS_SLOW`] to
-    /// [`MDNS_SCREEN_OFF`]. Turning the screen back on restores [`MDNS_SLOW`]
-    /// right away.
+    /// [`MDNS_SCREEN_OFF`], iroh's network checks trim to the connected
+    /// home relay ([`relay_trim_decision`]) and redialling an offline device
+    /// backs off to [`BACKOFF_MAX_SCREEN_OFF`]. Turning the screen back on
+    /// restores [`MDNS_SLOW`] and the full relay map right away and redials
+    /// offline devices at once instead of leaving them in the screen-off
+    /// backoff.
     pub fn set_screen_interactive(&self, interactive: bool) {
         let was = self.shared.screen_interactive.swap(interactive, std::sync::atomic::Ordering::Relaxed);
         if let Err(e) = apply_mdns_cadence(&self.shared, false) {
@@ -2968,6 +3081,16 @@ impl Node {
         }
         if was != interactive {
             self.shared.localsend.on_screen_interactive_changed(interactive);
+            // Reconcile the relay map with the new screen state: trim on
+            // screen-off, restore every relay on screen-on.
+            self.shared.relay_scope.notify_one();
+            if interactive {
+                // Wake the reconnect supervisors out of the screen-off
+                // backoff. Screen-off deliberately does not wake them:
+                // that would spend a dial burst at the moment the screen
+                // goes dark, and the longer cap applies from the next wait.
+                self.shared.nudge_reconnect();
+            }
         }
     }
 
@@ -5971,6 +6094,8 @@ async fn bind_endpoint(
     );
     let transport = QuicTransportConfig::builder()
         .keep_alive_interval(KEEP_ALIVE_INTERVAL)
+        .default_path_keep_alive_interval(PATH_KEEP_ALIVE_INTERVAL)
+        .default_path_max_idle_timeout(PATH_IDLE_TIMEOUT)
         .max_idle_timeout(Some(IDLE_TIMEOUT.try_into().expect("the idle timeout fits a QUIC varint")))
         .stream_receive_window(VarInt::from_u32(tuning.stream_window))
         .receive_window(VarInt::from_u32(tuning.connection_window))
@@ -6012,6 +6137,51 @@ async fn bind_endpoint(
         add_internet_lookups(&endpoint)?;
     }
     Ok(endpoint)
+}
+
+/// What [`relay_trim_decision`] is told about this device.
+struct RelayTrimInputs {
+    mobile: bool,
+    discovery_fast: bool,
+    pairing_hosting: bool,
+    screen_interactive: bool,
+    home_relay_connected: bool,
+}
+
+/// Whether iroh's network checks can probe only the home relay instead of
+/// every enabled relay. Each check handshakes with every relay in the map
+/// every 20 to 26 s, so on a phone the full map is a standing radio wakeup.
+///
+/// Screen on, that is only safe while every auto-reconnecting paired device
+/// is already connected over a local path (`paths`, one entry per device,
+/// `None` while it's offline): a device still to reach, or reached through
+/// a relay, may need the other relays checked to find a working route.
+///
+/// Screen off, nobody is waiting on a route being found quickly, and the
+/// home relay alone keeps this phone's relay address and its sessions'
+/// relay paths (iroh reaches a peer's relay whether or not it's in the map;
+/// see [`RelaySettings::probe_scope`]), so the map trims whatever the
+/// paired devices are doing, the PC being off included. That is the
+/// overnight case the local-path rule missed: PC off meant the full map
+/// probed all night. It needs a home relay actually connected, though:
+/// trimmed to a dead one, checks would have nothing that answers and no
+/// fallback to pick. If the home relay drops while trimmed, the full map
+/// returns on its own (`watch_relay_scope` follows home-relay changes), and
+/// turning the screen on restores it too
+/// ([`Node::set_screen_interactive`]), so the trim is always reversible.
+/// The one thing given up while screen-off is re-picking a nearer home
+/// relay until the screen comes back on.
+///
+/// A pairing screen checks every relay either way, and a desktop, which has
+/// no battery to save, never trims.
+fn relay_trim_decision(inputs: RelayTrimInputs, paths: &[Option<ConnectionPath>]) -> bool {
+    if !inputs.mobile || inputs.discovery_fast || inputs.pairing_hosting {
+        return false;
+    }
+    if !inputs.screen_interactive {
+        return inputs.home_relay_connected;
+    }
+    all_local(paths)
 }
 
 /// Whether every device in `paths` (one entry per auto-reconnecting paired
@@ -6729,6 +6899,41 @@ mod away_tests {
         assert!(!all_local(&[Some(Relay)]), "a device reached through a relay");
     }
 
+    #[test]
+    fn screen_off_trims_relays_to_a_connected_home_relay() {
+        use ConnectionPath::*;
+        let phone = |screen_interactive: bool, home_relay_connected: bool| RelayTrimInputs {
+            mobile: true,
+            discovery_fast: false,
+            pairing_hosting: false,
+            screen_interactive,
+            home_relay_connected,
+        };
+        // Screen off with a home relay connected: trim whatever the paired
+        // devices are doing, including the PC being off or on a relay path.
+        assert!(relay_trim_decision(phone(false, true), &[None]));
+        assert!(relay_trim_decision(phone(false, true), &[Some(Relay)]));
+        assert!(relay_trim_decision(phone(false, true), &[]));
+        // Screen off without a connected home relay: keep every relay, so
+        // checks still have a fallback to pick a home relay from.
+        assert!(!relay_trim_decision(phone(false, false), &[None]));
+        assert!(!relay_trim_decision(phone(false, false), &[Some(Relay)]));
+        // Screen on: the old local-path rule, home relay or not.
+        assert!(relay_trim_decision(phone(true, false), &[Some(Lan)]));
+        assert!(!relay_trim_decision(phone(true, true), &[None]));
+        assert!(!relay_trim_decision(phone(true, true), &[Some(Relay)]));
+        // A pairing screen and a desktop never trim.
+        let mut pairing = phone(false, true);
+        pairing.pairing_hosting = true;
+        assert!(!relay_trim_decision(pairing, &[None]));
+        let mut discovery = phone(false, true);
+        discovery.discovery_fast = true;
+        assert!(!relay_trim_decision(discovery, &[None]));
+        let mut desktop = phone(false, true);
+        desktop.mobile = false;
+        assert!(!relay_trim_decision(desktop, &[None]));
+    }
+
     /// A phone with Connect over mobile data on.
     async fn away_phone(dir: &tempfile::TempDir) -> Node {
         let mut config = NodeConfig::new(
@@ -6883,6 +7088,27 @@ mod away_tests {
         settled(&node).await;
         assert!(running(&node), "mDNS is back once USB only is off");
         node.shutdown().await;
+    }
+
+    #[test]
+    fn dial_backoff_caps_higher_while_the_screen_is_off() {
+        assert_eq!(backoff_max(true), BACKOFF_MAX);
+        assert_eq!(backoff_max(false), BACKOFF_MAX_SCREEN_OFF);
+        assert!(BACKOFF_MAX_SCREEN_OFF > BACKOFF_MAX);
+        // Screen on: double up to the 120 s cap, and a wait grown screen-off
+        // comes straight back down to it.
+        assert_eq!(next_backoff(BACKOFF_MIN, true), BACKOFF_MIN * 2);
+        assert_eq!(next_backoff(Duration::from_secs(64), true), BACKOFF_MAX);
+        assert_eq!(next_backoff(BACKOFF_MAX, true), BACKOFF_MAX);
+        assert_eq!(next_backoff(BACKOFF_MAX_SCREEN_OFF, true), BACKOFF_MAX);
+        // Screen off: the early progression is unchanged, so a transient
+        // drop still retries quickly, but a wait at the screen-on cap jumps
+        // straight to the screen-off cap and stays there.
+        assert_eq!(next_backoff(BACKOFF_MIN, false), DROP_COOLDOWN_SCREEN_OFF);
+        assert_eq!(next_backoff(Duration::from_secs(64), false), DROP_COOLDOWN_SCREEN_OFF);
+        assert_eq!(next_backoff(BACKOFF_MAX, false), BACKOFF_MAX_SCREEN_OFF);
+        assert_eq!(next_backoff(Duration::from_secs(128), false), BACKOFF_MAX_SCREEN_OFF);
+        assert_eq!(next_backoff(BACKOFF_MAX_SCREEN_OFF, false), BACKOFF_MAX_SCREEN_OFF);
     }
 
     #[test]
