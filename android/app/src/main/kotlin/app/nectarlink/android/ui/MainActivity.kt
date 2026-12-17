@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -69,6 +70,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import app.nectarlink.android.NectarlinkApplication
+import app.nectarlink.android.coco.CocoCallActivity
+import app.nectarlink.android.coco.CocoCallService
 import app.nectarlink.android.R
 import app.nectarlink.android.core.Core
 import app.nectarlink.android.core.CoreState
@@ -283,6 +286,9 @@ class MainActivity : ComponentActivity() {
         }
         // Opened after the phone stopped looking for its PCs: look again (#397).
         app.core.retryReconnecting()
+        // Coco can ring this phone: keep the call bridge up once set up.
+        // No-op before setup; setup lives in the Settings tab.
+        CocoCallService.startBridge(this)
         if (app.updater.enabled) {
             // Back from allowing installs: the update the user started carries on.
             app.updater.onAppResumed()
@@ -1062,6 +1068,7 @@ private fun App(
                     ) { shownTab ->
                         when (shownTab) {
                             Tab.Home -> saveableStateHolder.SaveableStateProvider("tab_home") {
+                                Box(modifier = Modifier.fillMaxSize()) {
                                 HomeScreen(
                                     state = state,
                                     showNowPlaying = showNowPlaying,
@@ -1240,6 +1247,7 @@ private fun App(
                                     onShowUndoSnackbar = showUndoSnackbar,
                                     modifier = Modifier.fillMaxSize(),
                                 )
+                                }
                             }
                             Tab.Settings -> saveableStateHolder.SaveableStateProvider("tab_settings") {
                                 var relaySettingsOpen by remember { mutableStateOf(false) }
@@ -1356,6 +1364,21 @@ private fun App(
                                     onProximityFocused = { proximityFocusPc = null },
                                     modifier = Modifier.fillMaxSize(),
                                 )
+                                // One-time Coco calls setup / bridge status.
+                                // Coco rings this phone; there is no Talk button.
+                                androidx.compose.material3.ExtendedFloatingActionButton(
+                                    onClick = {
+                                        context.startActivity(
+                                            CocoCallActivity.setupIntent(context),
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(start = 16.dp, end = 16.dp, bottom = 96.dp)
+                                        .wrapContentSize(Alignment.BottomEnd),
+                                ) {
+                                    Text(stringResource(R.string.coco_setup_title))
+                                }
                             }
                         }
                     }

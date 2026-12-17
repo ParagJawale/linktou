@@ -1,0 +1,67 @@
+{
+  "voice": "coco-default",
+  "format": "pcm_s16le_16k_mono",
+  "rendered_at": "2026-12-11T18:39:35Z",
+  "replies": {
+    "allowed": {
+      "text": "Done, noted as allowed for that one action only.",
+      "file": "allowed.pcm",
+      "duration_seconds": 3.96,
+      "bytes": 126720
+    },
+    "cancelled": {
+      "text": "Okay, cancelled.",
+      "file": "cancelled.pcm",
+      "duration_seconds": 1.4,
+      "bytes": 44800
+    },
+    "cancelled_long": {
+      "text": "Okay, cancelled. I will not do that.",
+      "file": "cancelled_long.pcm",
+      "duration_seconds": 3.32,
+      "bytes": 106240
+    },
+    "needs_pin": {
+      "text": "Noted. That one needs your PIN, I will ask for it in chat.",
+      "file": "needs_pin.pcm",
+      "duration_seconds": 4.48,
+      "bytes": 143360
+    },
+    "noted": {
+      "text": "Noted. I will send you the details in chat.",
+      "file": "noted.pcm",
+      "duration_seconds": 3.12,
+      "bytes": 99840
+    },
+    "hello": {
+      "text": "Hello Pollar, I can hear you. Tell me what you need.",
+      "file": "hello.pcm",
+      "duration_seconds": 3.8,
+      "bytes": 121600
+    },
+    "speak_now": {
+      "text": "Yes, I can speak now. This is my real voice.",
+      "file": "speak_now.pcm",
+      "duration_seconds": 4.24,
+      "bytes": 135680
+    },
+    "btc": {
+      "text": "I will check the BTC bot and send you the latest level in chat.",
+      "file": "btc.pcm",
+      "duration_seconds": 5.0,
+      "bytes": 160000
+    },
+    "stocks": {
+      "text": "I will check your stocks and send you the latest position in chat.",
+      "file": "stocks.pcm",
+      "duration_seconds": 4.28,
+      "bytes": 136960
+    },
+    "anytime": {
+      "text": "Anytime.",
+      "file": "anytime.pcm",
+      "duration_seconds": 0.88,
+      "bytes": 28160
+    }
+  }
+}

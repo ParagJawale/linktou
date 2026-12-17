@@ -1033,6 +1033,27 @@ pub fn set_window_geometry(
     );
 }
 
+/// The Coco tab's settings (coco-mcp plan, section 6.3): where the
+/// `coco-mcp` server binary lives, and whether its Streamable HTTP
+/// transport is on (Phase 3; off in Phase 2, when the tab uses stdio only).
+/// The fallback-brain keys stay in PC env; nothing secret lives here.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CocoSettings {
+    /// Absolute path to `coco-mcp` (`.exe` on Windows). Empty means "next
+    /// to the Linktou install". A relative path is refused and PATH is
+    /// never searched (security fix 2026-12-15, see `coco_mcp.rs`).
+    pub server_path: String,
+    /// The HTTP transport (Phase 3). Off in Phase 2.
+    pub http_enabled: bool,
+}
+
+impl Default for CocoSettings {
+    fn default() -> Self {
+        CocoSettings { server_path: String::new(), http_enabled: false }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
@@ -1191,8 +1212,16 @@ pub struct Settings {
     #[serde(alias = "install_updates")]
     pub install_updates: bool,
     /// Send the anonymous daily count to the report service (#534).
+    /// Off by default in Linktou: the report service is the upstream
+    /// author's, not ours (security fix 2026-12-15).
     #[serde(alias = "daily_count")]
     pub daily_count: bool,
+    /// The one-time move of `daily_count` to off has run (see
+    /// [`Settings::turn_daily_count_off_once`]). False in a file that
+    /// predates it, which may hold `dailyCount: true` only because that
+    /// was the old default, never a choice.
+    #[serde(default)]
+    pub daily_count_default_off_applied: bool,
     /// Which builds to update to: "stable", "nightly", or empty to follow
     /// the installed build's own channel.
     #[serde(alias = "update_channel")]
@@ -1503,6 +1532,9 @@ pub struct Settings {
     /// Remove cached photo thumbnails and viewer previews as soon as a phone disconnects (#802).
     #[serde(default, alias = "clear_photo_thumbnails_on_disconnect")]
     pub clear_photo_thumbnails_on_disconnect: bool,
+    /// The Coco tab: server path and HTTP transport (see [`CocoSettings`]).
+    #[serde(default)]
+    pub coco: CocoSettings,
 }
 
 /// Settings layouts (#813).
@@ -1606,7 +1638,8 @@ impl Default for Settings {
             send_to_menu: true,
             auto_update: true,
             install_updates: true,
-            daily_count: true,
+            daily_count: false,
+            daily_count_default_off_applied: true,
             update_channel: String::new(),
             battery_alerts: true,
             battery_full_threshold: default_battery_full_threshold(),
@@ -1706,6 +1739,7 @@ impl Default for Settings {
             hide_from_screen_capture: false,
             ring_sound: None,
             clear_photo_thumbnails_on_disconnect: false,
+            coco: CocoSettings::default(),
         }
     }
 }
@@ -1862,6 +1896,7 @@ impl Settings {
         match serde_json::from_str::<Settings>(&text) {
             Ok(mut settings) => {
                 settings.move_tray_icon_default();
+                settings.turn_daily_count_off_once();
                 settings.sanitized()
             }
             Err(e) => {
@@ -1881,6 +1916,18 @@ impl Settings {
             if cfg!(target_os = "macos") {
                 self.tray_one_colour = default_tray_one_colour();
             }
+        }
+    }
+
+    /// Linktou security fix (2026-12-15): the daily count reports to the
+    /// upstream author's service, so it defaults off here. A settings file
+    /// from before the fix may hold `dailyCount: true` only because every
+    /// field is saved and that was the old default. Once, that is turned
+    /// off; a choice made in Settings afterwards is kept.
+    fn turn_daily_count_off_once(&mut self) {
+        if !self.daily_count_default_off_applied {
+            self.daily_count_default_off_applied = true;
+            self.daily_count = false;
         }
     }
 
@@ -2108,6 +2155,7 @@ mod tests {
             auto_update: false,
             install_updates: false,
             daily_count: false,
+            daily_count_default_off_applied: true,
             update_channel: "nightly".into(),
             battery_alerts: false,
             battery_full_threshold: 80,
@@ -2210,6 +2258,10 @@ mod tests {
             settings_layout: SETTINGS_LAYOUT_ONE_PAGE.into(),
             settings_layout_offer: false,
             settings_layout_offer_done: true,
+            coco: CocoSettings {
+                server_path: r"C:\Tools\coco-mcp.exe".into(),
+                http_enabled: true,
+            },
         };
         settings.save(dir.path()).unwrap();
         assert_eq!(Settings::load(dir.path()), settings);

@@ -2022,6 +2022,8 @@ impl qobject::Preferences {
             auto_update: p.auto_update,
             install_updates: p.install_updates,
             daily_count: p.daily_count,
+            // Whatever is saved now is the choice, not the old default.
+            daily_count_default_off_applied: true,
             update_channel: String::from(&p.update_channel),
             battery_alerts: p.battery_alerts,
             battery_full_threshold: p.battery_full_threshold.clamp(50, 100) as u8,
@@ -2128,6 +2130,9 @@ impl qobject::Preferences {
             hide_from_screen_capture: p.hide_from_screen_capture,
             ring_sound: p.ring_sound.clone(),
             clear_photo_thumbnails_on_disconnect: p.clear_photo_thumbnails_on_disconnect,
+            // The prefs UI does not edit the Coco settings; carry over the
+            // saved value so saving prefs never resets the server path.
+            coco: Settings::load(&crate::core_host::host().data_dir).coco,
         }
     }
 

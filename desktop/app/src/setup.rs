@@ -33,7 +33,10 @@ pub const INSTALLER_ARG: &str = "--installer";
 pub const INSTALLED_ARG: &str = "--installed";
 
 /// Where the Android app is downloaded (the done screen's QR code and link).
-pub const ANDROID_URL: &str = "https://github.com/thtbee/nectarlink/releases/latest";
+/// Linktou security fix (2026-12-15): our own repo, not upstream's. Note
+/// ParagJawale/linktou publishes no Android releases yet, so this page is
+/// empty until the first one; it must not send users to upstream builds.
+pub const ANDROID_URL: &str = "https://github.com/ParagJawale/linktou/releases/latest";
 
 const APP_EXE: &str = if cfg!(windows) { "nectarlink-desktop.exe" } else { "nectarlink-desktop" };
 #[cfg(windows)]

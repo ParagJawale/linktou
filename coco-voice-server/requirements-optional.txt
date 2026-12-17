@@ -1,0 +1,8 @@
+# Optional dependencies for the Coco voice server.
+# The server runs stdlib-only without these (NullStt / NullTts), so the
+# call flow, tiers and transport can be tested with nothing installed.
+# Install what you want for real speech:
+faster-whisper>=1.0   # STT (tiny model is enough for short call replies)
+piper-tts>=1.2        # TTS; also set COCO_VOICE_PIPER_VOICE to an .onnx voice
+# silero-vad is NOT wired in yet: server.py has an energy VAD with the same
+# interface; swap Vad.feed for Silero when the package is added.

@@ -29,6 +29,11 @@ nectarlink-adb.workspace = true
 nectarlink-core.workspace = true
 nectarlink-feed-signature.workspace = true
 nectarlink-actions.workspace = true
+# The Coco tab's MCP client (coco-mcp plan, Phase 2): only the `client` and
+# `transport-child-process` features, so Linktou spawns coco-mcp as a child
+# process over stdio. The server crate itself is NEVER linked in (plan §9:
+# process separation keeps the MIT server MIT and Linktou GPL).
+rmcp = { version = "=3.12.0", default-features = false, features = ["client", "transport-child-process"] }
 # Protocol names the core doesn't re-export (the chat's capability, Linux messages).
 nectarlink-protocol.workspace = true
 nectarlink-vcam.workspace = true

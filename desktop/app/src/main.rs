@@ -21,6 +21,7 @@ mod call_audio_test;
 mod calls;
 mod chat;
 mod clipboard;
+mod coco_mcp;
 mod command_palette;
 mod continuity_camera;
 mod core_host;

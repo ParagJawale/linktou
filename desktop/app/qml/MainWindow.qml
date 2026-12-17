@@ -877,6 +877,19 @@ NativeWindow {
                 onClicked: window.page = "deck"
             }
             NavItem {
+                iconPath: Icons.sparkle
+                text: qsTr("Coco")
+                selected: window.page === "coco"
+                activeHover: rail.hoveredNav === "coco"
+                // Approvals waiting for Pollar (coco-mcp plan, §6.2).
+                badge: Coco.pendingCount
+                onHoveredChanged: {
+                    if (hovered) rail.hoveredNav = "coco"
+                    else if (rail.hoveredNav === "coco") rail.hoveredNav = ""
+                }
+                onClicked: window.page = "coco"
+            }
+            NavItem {
                 iconPath: Icons.book
                 text: qsTr("Guide")
                 selected: window.page === "guide"
@@ -1335,6 +1348,7 @@ NativeWindow {
                     case "photos": return "qrc:/qt/qml/app/nectarlink/qml/pages/PhotosPage.qml"
                     case "apps": return "qrc:/qt/qml/app/nectarlink/qml/pages/AppsPage.qml"
                     case "deck": return "qrc:/qt/qml/app/nectarlink/qml/pages/DeckPage.qml"
+                    case "coco": return "qrc:/qt/qml/app/nectarlink/qml/pages/CocoPage.qml"
                     case "guide": return "qrc:/qt/qml/app/nectarlink/qml/pages/FeaturesGuidePage.qml"
                     case "settings": return "qrc:/qt/qml/app/nectarlink/qml/pages/SettingsPage.qml"
                     default: return "qrc:/qt/qml/app/nectarlink/qml/pages/HomePage.qml"

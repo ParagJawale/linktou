@@ -14,6 +14,8 @@ pub mod calls;
 #[allow(unsafe_code)]
 pub mod chat;
 #[allow(unsafe_code)]
+pub mod coco;
+#[allow(unsafe_code)]
 pub mod deck;
 #[allow(unsafe_code)]
 pub mod devices;
