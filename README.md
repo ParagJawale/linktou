@@ -19,7 +19,7 @@ Local-first, end-to-end encrypted, no account and no cloud. Not an enterprise pr
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/desktop-glass-home.png" alt="Linktou for Windows: Home with the phone's notifications and music playing, Glass theme" width="880">
+  <img src="docs/screenshots/desktop-home.png" alt="Linktou for Windows: Home with the connected phone, quick actions and notifications" width="880">
 </p>
 
 ## Brand
@@ -201,39 +201,26 @@ Details: [Privacy and security](docs/guide/privacy-and-security.md) and the
 
 ## Screenshots
 
-**Hive** is an exclusive theme: honey, with a living honeycomb that breathes
-behind the app.
-
-| Hive, light | Hive, dark |
-|:---:|:---:|
-| <img src="docs/screenshots/desktop-hive-light.png" alt="Home in the Hive theme, light"> | <img src="docs/screenshots/desktop-hive-dark.png" alt="Home in the Hive theme, dark"> |
-
-Also **Bloom**, soft and colorful; **Glass**, translucent cards over the
-Windows backdrop; and **Graphite**, ink on paper. All in light and dark.
-
-| Bloom | Glass | Graphite |
-|:---:|:---:|:---:|
-| <img src="docs/screenshots/desktop-bloom-home.png" alt="Home with notifications and music playing on the PC, Bloom theme"> | <img src="docs/screenshots/desktop-glass-home.png" alt="Home with notifications and music playing on the PC, Glass theme"> | <img src="docs/screenshots/desktop-graphite-home.png" alt="Home with notifications and music playing on the PC, Graphite theme"> |
-| <img src="docs/screenshots/desktop-bloom-settings.png" alt="Settings, Bloom theme"> | <img src="docs/screenshots/desktop-glass-settings.png" alt="Settings, Glass theme"> | <img src="docs/screenshots/desktop-graphite-settings.png" alt="Settings, Graphite theme, dark"> |
+Current Linktou desktop app on Windows, connected to an Android phone.
 
 <p align="center">
-  <img src="docs/screenshots/desktop-apps.png" alt="The Apps page with two phone apps open in their own windows" width="880"><br>
-  <sub>The phone's apps on the PC, each in a window of its own.</sub>
+  <img src="docs/screenshots/desktop-home.png" alt="Home: the connected phone with battery and network status, mirror, files, clipboard and find phone actions, and notifications" width="880"><br>
+  <sub>Home. The phone, its status, and the everyday actions in one place.</sub>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/desktop-messages.png" alt="Messages: a conversation from the phone, answered on the PC" width="880"><br>
-  <sub>The phone's texts on the PC.</sub>
+  <img src="docs/screenshots/desktop-coco.png" alt="The Coco tab: chat entry point and approval-gated workflows" width="880"><br>
+  <sub>The Coco tab. Agent workflows that run from here and ask for approval before sensitive steps.</sub>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/desktop-mirroring.png" alt="The phone's screen mirrored in a window next to Home" width="880"><br>
-  <sub>The whole phone screen in a window, with mouse and keyboard control.</sub>
+  <img src="docs/screenshots/desktop-deck.png" alt="The Control Deck: media, volume, microphone and window tiles" width="880"><br>
+  <sub>Control Deck. Tiles for media, volume, microphone and windows, editable in place.</sub>
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/pairing-and-android.png" alt="Pairing a phone by QR code, next to the Android app's Home with the PC connected" width="880"><br>
-  <sub>Pairing by QR code, and the Android app once connected.</sub>
+  <img src="docs/screenshots/desktop-settings.png" alt="Settings: paired devices, pairing a new device, and this PC's name" width="880"><br>
+  <sub>Settings. Paired devices and pairing, with feature controls in the sidebar.</sub>
 </p>
 
 ## How it works
